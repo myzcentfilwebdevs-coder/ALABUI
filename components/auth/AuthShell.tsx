@@ -19,12 +19,23 @@ interface AuthShellProps {
   icon: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  allowAuthenticated?: boolean;
+  headerAccent?: "blue" | "gold";
 }
 
-export default function AuthShell({ title, subtitle, icon, children, footer }: AuthShellProps) {
+export default function AuthShell({
+  title,
+  subtitle,
+  icon,
+  children,
+  footer,
+  allowAuthenticated = false,
+  headerAccent = "blue",
+}: AuthShellProps) {
+  const isGold = headerAccent === "gold";
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-[#030b24] text-white">
-      <GuestGuard />
+      {!allowAuthenticated && <GuestGuard />}
       <SiteHeader />
 
       <main className="hero-bg relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
@@ -62,9 +73,21 @@ export default function AuthShell({ title, subtitle, icon, children, footer }: A
           <section className="relative mx-auto flex max-h-full w-full max-w-md flex-col xl:max-w-lg">
             <div className="pointer-events-none absolute -inset-1.5 rounded-3xl bg-blue-500/40 blur-xl" />
             <div className="relative flex max-h-[calc(100dvh-96px)] flex-col overflow-hidden rounded-2xl bg-white/95 text-slate-900 shadow-2xl ring-1 ring-white/70 backdrop-blur sm:max-h-[calc(100dvh-104px)]">
-              <div className="relative flex shrink-0 items-center gap-3 bg-gradient-to-r from-[#06205f] via-[#0a3197] to-[#0b46d6] px-4 py-2 text-white sm:px-5 sm:py-2.5 xl:py-3">
+              <div
+                className={`relative flex shrink-0 items-center gap-3 px-4 py-2 text-white sm:px-5 sm:py-2.5 xl:py-3 ${
+                  isGold
+                    ? "bg-gradient-to-r from-[#071a52] via-[#0c2d7c] to-[#1e3a8a]"
+                    : "bg-gradient-to-r from-[#06205f] via-[#0a3197] to-[#0b46d6]"
+                }`}
+              >
                 <span className="absolute right-0 top-0 h-1.5 w-32 bg-gradient-to-r from-amber-400 to-orange-500 [clip-path:polygon(6%_0,100%_0,100%_100%,0_100%)] sm:w-40" />
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0b2a6b] ring-2 ring-white/80 shadow-[0_0_18px_rgba(96,165,250,0.8)] sm:h-9 sm:w-9 xl:h-11 xl:w-11 xl:ring-3">
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0b2a6b] ring-2 sm:h-9 sm:w-9 xl:h-11 xl:w-11 xl:ring-3 ${
+                    isGold
+                      ? "ring-amber-300 shadow-[0_0_18px_rgba(251,191,36,0.75)]"
+                      : "ring-white/80 shadow-[0_0_18px_rgba(96,165,250,0.8)]"
+                  }`}
+                >
                   {icon}
                 </span>
                 <div>

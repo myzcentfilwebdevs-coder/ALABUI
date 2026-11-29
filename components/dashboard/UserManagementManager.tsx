@@ -25,6 +25,7 @@ import {
 } from "@/components/icons";
 import CustomSelect, { type CustomSelectOption } from "@/components/ui/CustomSelect";
 import ConfirmModal from "./ConfirmModal";
+import RegisterForm from "@/components/auth/RegisterForm";
 
 interface UserManagementManagerProps {
   currentUserId: number;
@@ -99,6 +100,7 @@ export default function UserManagementManager({
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [registerAdminOpen, setRegisterAdminOpen] = useState(false);
 
   // Confirm modal for sensitive changes (granting/revoking Admin or Suspending account)
   const [pendingConfirm, setPendingConfirm] = useState<{
@@ -357,7 +359,15 @@ export default function UserManagementManager({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setRegisterAdminOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 px-3.5 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(251,191,36,0.45)] transition hover:brightness-110"
+            >
+              <CrownIcon className="h-3.5 w-3.5" />
+              Register Admin
+            </button>
             <button
               type="button"
               onClick={() => void loadUsers()}
@@ -812,6 +822,52 @@ export default function UserManagementManager({
           </>
         )}
       </div>
+
+      {/* Register Admin Modal (Uses POST /api/auth/register with Admin role + auto-syncs user list) */}
+      {registerAdminOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
+            onClick={() => setRegisterAdminOpen(false)}
+          />
+          <div className="relative z-10 flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white/95 text-slate-900 shadow-2xl ring-1 ring-amber-300/60">
+            <div className="relative flex shrink-0 items-center justify-between gap-3 bg-gradient-to-r from-[#071a52] via-[#0c2d7c] to-[#1e3a8a] px-5 py-3.5 text-white">
+              <span className="absolute right-0 top-0 h-1.5 w-36 bg-gradient-to-r from-amber-400 to-orange-500 [clip-path:polygon(6%_0,100%_0,100%_100%,0_100%)]" />
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0b2a6b] ring-2 ring-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.65)]">
+                  <CrownIcon className="h-5 w-5 text-amber-300" />
+                </span>
+                <div>
+                  <h3 className="font-display text-xl font-extrabold uppercase italic leading-none tracking-wide">
+                    Admin Registration
+                  </h3>
+                  <p className="mt-0.5 text-xs font-semibold text-blue-100">
+                    Register a new ALAB FC Administrator account
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRegisterAdminOpen(false)}
+                aria-label="Close modal"
+                className="rounded-lg p-1.5 text-blue-200 hover:bg-white/10 hover:text-white"
+              >
+                <CloseIcon className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="sidebar-scroll flex-1 overflow-y-auto px-5 py-4">
+              <RegisterForm
+                mode="admin"
+                onComplete={() => {
+                  setNotice("New Admin account verified and added to User Management!");
+                  void loadUsers();
+                  onDataChanged?.();
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Confirmation Modal for sensitive role/status changes */}
       <ConfirmModal

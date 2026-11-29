@@ -7,6 +7,7 @@ import {
   extractAuthenticatorSetup,
   extractEmailVerifiedFlag,
   fetchRegistrationStatus,
+  registerAdminUser,
   registerUser,
   verifyRegistrationOtp,
   type AuthenticatorSetup,
@@ -15,6 +16,7 @@ import {
 import {
   AtIcon,
   CheckIcon,
+  CrownIcon,
   LockIcon,
   MailIcon,
   MapPinIcon,
@@ -25,6 +27,7 @@ import {
   UsersIcon,
 } from "@/components/icons";
 import { Alert, Checkbox, OtpInput, PasswordField, SelectField, SubmitButton, TextField } from "./fields";
+import CustomDatePicker from "@/components/ui/CustomDatePicker";
 
 type FormState = RegisterPayload & { confirm_password: string };
 type Errors = Partial<Record<keyof FormState | "agree", string>>;
@@ -35,6 +38,7 @@ const EMPTY: FormState = {
   first_name: "",
   middle_name: "",
   last_name: "",
+  birthdate: "",
   gender: "",
   username: "",
   email: "",
@@ -65,8 +69,12 @@ function validate(f: FormState, agree: boolean): Errors {
 }
 
 const icon = "h-4 w-4 xl:h-5 xl:w-5";
-const PENDING_REG_KEY = "alab_pending_registration";
 const PENDING_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+interface RegisterFormProps {
+  mode?: "member" | "admin";
+  onComplete?: () => void;
+}
 
 interface PendingRegistration {
   message: string;
@@ -77,24 +85,30 @@ interface PendingRegistration {
   savedAt?: number;
 }
 
-function savePendingReg(state: PendingRegistration) {
+function getStorageKey(mode: "member" | "admin") {
+  return mode === "admin" ? "alab_pending_admin_registration" : "alab_pending_registration";
+}
+
+function savePendingReg(key: string, state: PendingRegistration) {
   try {
-    localStorage.setItem(PENDING_REG_KEY, JSON.stringify({ ...state, savedAt: Date.now() }));
+    localStorage.setItem(key, JSON.stringify({ ...state, savedAt: Date.now() }));
   } catch {
     // ignore storage errors
   }
 }
 
-function clearPendingReg() {
+function clearPendingReg(key: string) {
   try {
-    localStorage.removeItem(PENDING_REG_KEY);
-    sessionStorage.removeItem(PENDING_REG_KEY);
+    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
   } catch {
     // ignore storage errors
   }
 }
 
-export default function RegisterForm() {
+export default function RegisterForm({ mode = "member", onComplete }: RegisterFormProps) {
+  const isAdminMode = mode === "admin";
+  const storageKey = getStorageKey(mode);
   const [form, setForm] = useState<FormState>(EMPTY);
   const [agree, setAgree] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
@@ -122,7 +136,7 @@ export default function RegisterForm() {
     // Restore pending email verification across tabs (e.g. when returning from Gmail)
     try {
       const saved =
-        localStorage.getItem(PENDING_REG_KEY) || sessionStorage.getItem(PENDING_REG_KEY);
+        localStorage.getItem(storageKey) || sessionStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved) as Partial<PendingRegistration>;
         const fresh = !parsed.savedAt || Date.now() - parsed.savedAt < PENDING_TTL_MS;
@@ -138,13 +152,13 @@ export default function RegisterForm() {
             });
           }, 0);
         } else if (!fresh) {
-          clearPendingReg();
+          clearPendingReg(storageKey);
         }
       }
     } catch {
       // ignore storage errors
     }
-  }, []);
+  }, [storageKey]);
 
   const checkVerificationStatus = useCallback(
     async (identifier: string, manual = false) => {
@@ -168,7 +182,7 @@ export default function RegisterForm() {
               ...res.data.authSetup,
             },
           };
-          savePendingReg(updated);
+          savePendingReg(storageKey, updated);
           return updated;
         });
       } else if (manual) {
@@ -179,7 +193,7 @@ export default function RegisterForm() {
         );
       }
     },
-    []
+    [storageKey]
   );
 
   // Auto-poll GET /api/auth/registration-status immediately + every 3s (and on tab focus)
@@ -234,7 +248,7 @@ export default function RegisterForm() {
   }
 
   function resetRegistrationFlow() {
-    clearPendingReg();
+    clearPendingReg(storageKey);
     setSuccess(null);
     setStatusHint(null);
     setOtp("");
@@ -269,7 +283,7 @@ export default function RegisterForm() {
       emailVerified: res.data.email_verified,
       authSetup: res.data.authSetup,
     };
-    savePendingReg(nextState);
+    savePendingReg(storageKey, nextState);
     setSuccess(nextState);
     setResumeOpen(false);
     setResumeError(null);
@@ -289,7 +303,7 @@ export default function RegisterForm() {
     setLoading(true);
     const { confirm_password: _ignored, ...payload } = form;
     void _ignored;
-    const res = await registerUser(payload);
+    const res = isAdminMode ? await registerAdminUser(payload) : await registerUser(payload);
     setLoading(false);
 
     if (res.ok) {
@@ -313,7 +327,7 @@ export default function RegisterForm() {
       setOtpVerified(false);
       setForm(EMPTY);
       setAgree(false);
-      savePendingReg(nextState);
+      savePendingReg(storageKey, nextState);
     } else {
       setServerError(res.message);
     }
@@ -331,16 +345,19 @@ export default function RegisterForm() {
 
     setVerifyingOtp(true);
     setOtpError(null);
+    const identifier = success.username || success.email;
     const res = await verifyRegistrationOtp({
-      username_or_email: success.username || success.email,
+      username_or_email: identifier,
       otp_code: cleanOtp,
     });
-    setVerifyingOtp(false);
 
     if (res.ok) {
+      setVerifyingOtp(false);
       setOtpVerified(true);
-      clearPendingReg();
+      clearPendingReg(storageKey);
+      onComplete?.();
     } else {
+      setVerifyingOtp(false);
       setOtpError(res.message);
     }
   }
@@ -417,20 +434,39 @@ export default function RegisterForm() {
             <CheckIcon className="h-7 w-7" />
           </div>
           <h2 className="mt-3 text-lg font-bold text-slate-900 sm:text-xl">
-            {otpVerified ? "Authenticator Verified!" : "Email Verified!"}
+            {otpVerified
+              ? isAdminMode
+                ? "Admin Account Verified!"
+                : "Authenticator Verified!"
+              : "Email Verified!"}
           </h2>
           <p className="mt-1 text-xs text-slate-500 sm:text-sm">
             {otpVerified
-              ? "Your account and two-factor authentication are ready. You can now log in."
+              ? isAdminMode
+                ? "The ALAB FC Administrator account and two-factor authentication are ready."
+                : "Your account and two-factor authentication are ready. You can now log in."
               : success.message || "Your account has been verified. You can now log in."}
           </p>
-          <Link
-            href="/login"
-            onClick={clearPendingReg}
-            className="mt-5 inline-flex w-full items-center justify-center rounded-lg bg-gradient-to-b from-blue-500 to-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_24px_-6px_rgba(37,99,235,0.8)] hover:from-blue-600 hover:to-blue-800"
-          >
-            Continue to Login
-          </Link>
+          {onComplete ? (
+            <button
+              type="button"
+              onClick={() => {
+                clearPendingReg(storageKey);
+                resetRegistrationFlow();
+              }}
+              className="mt-5 inline-flex w-full items-center justify-center rounded-lg bg-gradient-to-b from-blue-500 to-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_24px_-6px_rgba(37,99,235,0.8)] hover:from-blue-600 hover:to-blue-800"
+            >
+              Register Another Admin
+            </button>
+          ) : (
+            <Link
+              href="/login"
+              onClick={() => clearPendingReg(storageKey)}
+              className="mt-5 inline-flex w-full items-center justify-center rounded-lg bg-gradient-to-b from-blue-500 to-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_8px_24px_-6px_rgba(37,99,235,0.8)] hover:from-blue-600 hover:to-blue-800"
+            >
+              Continue to Login
+            </Link>
+          )}
         </div>
       );
     }
@@ -553,51 +589,119 @@ export default function RegisterForm() {
 
   return (
     <form method="post" onSubmit={onSubmit} noValidate className="space-y-1.5 xl:space-y-2">
+      {isAdminMode && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-300/80 bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-amber-900">
+          <span className="inline-flex items-center gap-1.5">
+            <CrownIcon className="h-3.5 w-3.5 text-amber-600" />
+            Assigned Role: <strong>Administrator</strong>
+          </span>
+          <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
+            Admin
+          </span>
+        </div>
+      )}
       {serverError && <Alert type="error">{serverError}</Alert>}
 
-      <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
-        <TextField
-          label="First Name"
-          name="first_name"
-          icon={<UserIcon className={icon} />}
-          value={form.first_name}
-          onChange={update}
-          error={errors.first_name}
-          autoComplete="given-name"
-        />
-        <TextField
-          label="Middle Name"
-          name="middle_name"
-          placeholder="Middle (Optional)"
-          icon={<UserIcon className={icon} />}
-          value={form.middle_name}
-          onChange={update}
-          error={errors.middle_name}
-          autoComplete="additional-name"
-        />
-      </div>
+      {isAdminMode ? (
+        <>
+          <div className="grid grid-cols-3 gap-1.5 xl:gap-2">
+            <TextField
+              label="First Name"
+              name="first_name"
+              icon={<UserIcon className={icon} />}
+              value={form.first_name}
+              onChange={update}
+              error={errors.first_name}
+              autoComplete="given-name"
+            />
+            <TextField
+              label="Middle Name"
+              name="middle_name"
+              placeholder="Middle (Opt.)"
+              icon={<UserIcon className={icon} />}
+              value={form.middle_name}
+              onChange={update}
+              error={errors.middle_name}
+              autoComplete="additional-name"
+            />
+            <TextField
+              label="Last Name"
+              name="last_name"
+              icon={<UserIcon className={icon} />}
+              value={form.last_name}
+              onChange={update}
+              error={errors.last_name}
+              autoComplete="family-name"
+            />
+          </div>
 
-      <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
-        <TextField
-          label="Last Name"
-          name="last_name"
-          icon={<UserIcon className={icon} />}
-          value={form.last_name}
-          onChange={update}
-          error={errors.last_name}
-          autoComplete="family-name"
-        />
-        <SelectField
-          label="Gender"
-          name="gender"
-          placeholder="Gender"
-          icon={<UsersIcon className={icon} />}
-          options={GENDER_OPTIONS}
-          value={form.gender}
-          onChange={update}
-          error={errors.gender}
-        />
-      </div>
+          <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
+            <CustomDatePicker
+              ariaLabel="Birthdate"
+              variant="auth"
+              value={form.birthdate || ""}
+              onChange={(val) => setForm((prev) => ({ ...prev, birthdate: val }))}
+              placeholder="Birthdate (Optional)"
+            />
+            <SelectField
+              label="Gender"
+              name="gender"
+              placeholder="Gender"
+              icon={<UsersIcon className={icon} />}
+              options={GENDER_OPTIONS}
+              value={form.gender}
+              onChange={update}
+              error={errors.gender}
+            />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
+            <TextField
+              label="First Name"
+              name="first_name"
+              icon={<UserIcon className={icon} />}
+              value={form.first_name}
+              onChange={update}
+              error={errors.first_name}
+              autoComplete="given-name"
+            />
+            <TextField
+              label="Middle Name"
+              name="middle_name"
+              placeholder="Middle (Optional)"
+              icon={<UserIcon className={icon} />}
+              value={form.middle_name}
+              onChange={update}
+              error={errors.middle_name}
+              autoComplete="additional-name"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
+            <TextField
+              label="Last Name"
+              name="last_name"
+              icon={<UserIcon className={icon} />}
+              value={form.last_name}
+              onChange={update}
+              error={errors.last_name}
+              autoComplete="family-name"
+            />
+            <SelectField
+              label="Gender"
+              name="gender"
+              placeholder="Gender"
+              icon={<UsersIcon className={icon} />}
+              options={GENDER_OPTIONS}
+              value={form.gender}
+              onChange={update}
+              error={errors.gender}
+            />
+          </div>
+        </>
+      )}
 
       <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
         <TextField
@@ -684,8 +788,18 @@ export default function RegisterForm() {
       </div>
 
       <div className="pt-0.5">
-        <SubmitButton loading={loading} loadingText="Registering..." icon={<SendIcon className="h-4 w-4 sm:h-5 sm:w-5" />}>
-          Register Now
+        <SubmitButton
+          loading={loading}
+          loadingText={isAdminMode ? "Registering Admin..." : "Registering..."}
+          icon={
+            isAdminMode ? (
+              <CrownIcon className="h-4 w-4 sm:h-5 sm:w-5" />
+            ) : (
+              <SendIcon className="h-4 w-4 sm:h-5 sm:w-5" />
+            )
+          }
+        >
+          {isAdminMode ? "Register Admin Account" : "Register Now"}
         </SubmitButton>
       </div>
 

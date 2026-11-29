@@ -14,6 +14,7 @@ export const API_ENV: "local" | "main" =
 
 export const AUTH_ENDPOINTS = {
   register: `${API_BASE_URL}/api/auth/register`,
+  registerAdmin: `${API_BASE_URL}/api/auth/register-admin`,
   registrationStatus: `${API_BASE_URL}/api/auth/registration-status`,
   verifyOtp: `${API_BASE_URL}/api/auth/verify-otp`,
   login: `${API_BASE_URL}/api/auth/login`,
@@ -80,9 +81,12 @@ export interface RegisterPayload {
   first_name: string;
   middle_name: string;
   last_name: string;
+  birthdate?: string;
   gender: string;
   phone_number: string;
   address: string;
+  role?: string;
+  role_id?: number;
 }
 
 export interface LoginPayload {
@@ -400,6 +404,24 @@ export async function registerUser(payload: RegisterPayload) {
     first_name: payload.first_name.trim(),
     middle_name: payload.middle_name.trim(),
     last_name: payload.last_name.trim(),
+    ...(payload.birthdate?.trim() ? { birthdate: payload.birthdate.trim() } : {}),
+    gender: payload.gender,
+    phone_number: payload.phone_number.trim(),
+    address: payload.address.trim(),
+    ...(payload.role ? { role: payload.role } : {}),
+    ...(payload.role_id ? { role_id: payload.role_id } : {}),
+  });
+}
+
+export async function registerAdminUser(payload: RegisterPayload) {
+  return requestJson(AUTH_ENDPOINTS.registerAdmin, {
+    username: payload.username.trim(),
+    email: payload.email.trim(),
+    password: payload.password,
+    first_name: payload.first_name.trim(),
+    middle_name: payload.middle_name.trim(),
+    last_name: payload.last_name.trim(),
+    ...(payload.birthdate?.trim() ? { birthdate: payload.birthdate.trim() } : {}),
     gender: payload.gender,
     phone_number: payload.phone_number.trim(),
     address: payload.address.trim(),

@@ -871,8 +871,8 @@ export default function PlayersManager({
         </div>
       </div>
 
-      {/* ==================== 4 COLORED-ACCENT KPI CARDS ==================== */}
-      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+      {/* ==================== 3 COLORED-ACCENT KPI CARDS ==================== */}
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
         <PlayerKpiCard
           accent="from-sky-400 via-blue-500 to-blue-600"
           glow="bg-sky-500/20 text-sky-300 ring-sky-400/35"
@@ -890,14 +890,6 @@ export default function PlayersManager({
           label="Linked Parents"
           meta={`${kpi.linkedPlayersCount} linked`}
           metaClass="text-emerald-300"
-        />
-        <PlayerKpiCard
-          accent="from-amber-400 via-orange-400 to-amber-500"
-          glow="bg-amber-500/20 text-amber-300 ring-amber-400/35"
-          icon={<UserIcon className="h-6 w-6" />}
-          value={String(kpi.unlinkedPlayers)}
-          label="Unlinked Players"
-          infoTitle="Players who do not have a linked parent account yet."
         />
         <PlayerKpiCard
           accent="from-fuchsia-400 via-violet-500 to-purple-600"

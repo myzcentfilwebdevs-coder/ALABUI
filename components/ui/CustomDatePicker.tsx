@@ -11,6 +11,7 @@ interface CustomDatePickerProps {
   ariaLabel?: string;
   disabled?: boolean;
   size?: "xs" | "sm" | "md";
+  variant?: "dark" | "auth";
   className?: string;
   allowClear?: boolean;
   clearFallback?: string;
@@ -131,6 +132,7 @@ export default function CustomDatePicker({
   ariaLabel,
   disabled = false,
   size = "sm",
+  variant = "dark",
   className = "",
   allowClear = true,
   clearFallback = "",
@@ -253,12 +255,14 @@ export default function CustomDatePicker({
     setPickingMonthYear(false);
   }
 
-  const sizeClass =
-    size === "xs"
-      ? "rounded-lg px-2.5 py-1.5 text-xs"
-      : size === "sm"
-      ? "rounded-xl px-3 py-2 text-xs"
-      : "rounded-xl px-3.5 py-2.5 text-sm";
+  const isAuth = variant === "auth";
+  const sizeClass = isAuth
+    ? "rounded-lg px-2.5 py-1.5 text-xs xl:px-3 xl:py-2 xl:text-sm"
+    : size === "xs"
+    ? "rounded-lg px-2.5 py-1.5 text-xs"
+    : size === "sm"
+    ? "rounded-xl px-3 py-2 text-xs"
+    : "rounded-xl px-3.5 py-2.5 text-sm";
 
   return (
     <>
@@ -270,20 +274,39 @@ export default function CustomDatePicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={handleToggle}
-        className={`group inline-flex w-full items-center justify-between gap-2 border text-left font-semibold transition focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 ${sizeClass} ${
-          open
-            ? "border-sky-400 bg-gradient-to-r from-[#091f5c] via-[#07194c] to-[#0a2368] text-white shadow-[0_0_20px_rgba(56,189,248,0.45)] ring-1 ring-sky-300/40"
-            : "border-blue-400/30 bg-[#041034]/95 text-blue-50 hover:border-sky-400/60 hover:bg-[#07194c]"
+        className={`group inline-flex w-full items-center justify-between gap-2 border text-left transition focus:outline-none disabled:cursor-not-allowed disabled:opacity-55 ${sizeClass} ${
+          isAuth
+            ? open
+              ? "border-blue-500 bg-white font-medium text-slate-900 ring-4 ring-blue-100"
+              : "border-transparent bg-[#eef2fb] font-medium text-slate-900 hover:bg-blue-50/90"
+            : open
+            ? "border-sky-400 bg-gradient-to-r from-[#091f5c] via-[#07194c] to-[#0a2368] font-semibold text-white shadow-[0_0_20px_rgba(56,189,248,0.45)] ring-1 ring-sky-300/40"
+            : "border-blue-400/30 bg-[#041034]/95 font-semibold text-blue-50 hover:border-sky-400/60 hover:bg-[#07194c]"
         } ${className}`}
       >
-        <span className={`truncate ${displayText ? "text-white" : "text-blue-300/55"}`}>
-          {displayText || placeholder}
+        <span className="flex min-w-0 items-center gap-2">
+          {isAuth && <CalendarIcon className="h-4 w-4 shrink-0 text-[#0b2a6b] xl:h-5 xl:w-5" />}
+          <span
+            className={`truncate ${
+              isAuth
+                ? displayText
+                  ? "text-slate-900"
+                  : "font-normal text-slate-500"
+                : displayText
+                ? "text-white"
+                : "text-blue-300/55"
+            }`}
+          >
+            {displayText || placeholder}
+          </span>
         </span>
-        <CalendarIcon
-          className={`h-4 w-4 shrink-0 transition ${
-            open ? "text-sky-200" : "text-sky-300/85 group-hover:text-white"
-          }`}
-        />
+        {!isAuth && (
+          <CalendarIcon
+            className={`h-4 w-4 shrink-0 transition ${
+              open ? "text-sky-200" : "text-sky-300/85 group-hover:text-white"
+            }`}
+          />
+        )}
       </button>
 
       {open &&
@@ -351,7 +374,7 @@ export default function CustomDatePicker({
               /* Quick Year + Month Selector */
               <div className="mb-3 space-y-2.5">
                 <div className="sidebar-scroll flex gap-1 overflow-x-auto pb-1">
-                  {Array.from({ length: 26 }, (_, i) => new Date().getFullYear() + 2 - i).map(
+                  {Array.from({ length: 72 }, (_, i) => new Date().getFullYear() + 2 - i).map(
                     (yr) => (
                       <button
                         key={yr}
