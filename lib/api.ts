@@ -36,6 +36,8 @@ export const DASHBOARD_ENDPOINTS = {
   attendanceHistory: `${API_BASE_URL}/api/attendance/history`,
   playerAttendance: (playerUserId: number | string) =>
     `${API_BASE_URL}/api/attendance/player/${playerUserId}`,
+  sessions: `${API_BASE_URL}/api/sessions`,
+  sessionById: (sessionId: number | string) => `${API_BASE_URL}/api/sessions/${sessionId}`,
   players: `${API_BASE_URL}/api/players`,
   parents: `${API_BASE_URL}/api/parents`,
   myPlayers: `${API_BASE_URL}/api/my-players`,
@@ -1374,9 +1376,33 @@ export interface DailyAttendancePlayer {
   remarks: string;
 }
 
+export interface TrainingSession {
+  id: number;
+  title: string;
+  session_date: string; // YYYY-MM-DD
+  start_time: string;
+  end_time: string;
+  location: string;
+  age_category: string;
+  remarks: string;
+}
+
+export interface CreateTrainingSessionPayload {
+  title: string;
+  session_date: string;
+  start_time?: string;
+  end_time?: string;
+  location?: string;
+  age_category?: string;
+  remarks?: string;
+}
+
 export interface DailyAttendanceResponse {
   date: string;
   session_id: number | null;
+  is_training_day: boolean;
+  schedule_type: string;
+  sessions: TrainingSession[];
   summary: DailyAttendanceSummary;
   players: DailyAttendancePlayer[];
 }
@@ -1464,14 +1490,148 @@ export function getLocalTodayISO(): string {
   return `${y}-${m}-${d}`;
 }
 
+function normalizeSessionTime(val: unknown): string {
+  const s = String(val ?? "").trim();
+  if (!s) return "";
+  const m = /^(\d{2}:\d{2})(?::\d{2})?/.exec(s);
+  return m ? m[1] : s;
+}
+
+function toBackendTimeOrUndefined(val?: string): string | undefined {
+  const s = (val ?? "").trim();
+  if (!s) return undefined;
+  if (/^\d{2}:\d{2}:\d{2}$/.test(s)) return s;
+  if (/^\d{2}:\d{2}$/.test(s)) return `${s}:00`;
+  return s;
+}
+
+function normalizeTrainingSession(raw: Record<string, unknown>): TrainingSession | null {
+  const id = Number(raw.session_id ?? raw.id ?? raw.SessionID ?? raw.ID ?? 0);
+  if (!Number.isInteger(id) || id <= 0) return null;
+
+  const rawDate = String(raw.session_date ?? raw.date ?? raw.SessionDate ?? "").trim();
+  const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(rawDate);
+  const sessionDate = isoMatch ? isoMatch[1] : rawDate;
+
+  return {
+    id,
+    title: String(raw.title ?? raw.session_title ?? raw.name ?? "Training Session").trim() || "Training Session",
+    session_date: sessionDate,
+    start_time: normalizeSessionTime(raw.start_time ?? raw.StartTime),
+    end_time: normalizeSessionTime(raw.end_time ?? raw.EndTime),
+    location: String(raw.location ?? raw.venue ?? raw.Location ?? "").trim(),
+    age_category: String(raw.age_category ?? raw.AgeCategory ?? "").trim(),
+    remarks: String(raw.remarks ?? raw.description ?? raw.notes ?? "").trim(),
+  };
+}
+
+function isWeekendISO(iso: string): boolean {
+  const parts = iso.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return false;
+  const dow = new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+  return dow === 0 || dow === 6;
+}
+
+export async function fetchTrainingSessions(params?: {
+  date?: string;
+  month?: string;
+  age_category?: string;
+}): Promise<ApiResult<TrainingSession[]>> {
+  const qs = new URLSearchParams();
+  if (params?.date) qs.set("date", params.date);
+  if (params?.month) qs.set("month", params.month);
+  if (params?.age_category && params.age_category !== "all") {
+    qs.set("age_category", params.age_category);
+  }
+  const query = qs.toString();
+  const url = query ? `${DASHBOARD_ENDPOINTS.sessions}?${query}` : DASHBOARD_ENDPOINTS.sessions;
+
+  const res = await authRequest<unknown>(url);
+  if (!res.ok) return { ...res, data: [] };
+
+  const rawList = Array.isArray(res.data)
+    ? res.data
+    : res.data && typeof res.data === "object"
+    ? (res.data as Record<string, unknown>).sessions ??
+      (res.data as Record<string, unknown>).data ??
+      []
+    : [];
+
+  let sessions = asObjectArray(rawList)
+    .map(normalizeTrainingSession)
+    .filter((s): s is TrainingSession => s !== null);
+
+  // Defensive client-side date filter in case backend ignores ?date= or returns ISO timestamps
+  if (params?.date) {
+    sessions = sessions.filter((s) => s.session_date === params.date);
+  }
+
+  return { ...res, data: sessions };
+}
+
+export async function createTrainingSession(payload: CreateTrainingSessionPayload) {
+  const startTime = toBackendTimeOrUndefined(payload.start_time);
+  const endTime = toBackendTimeOrUndefined(payload.end_time);
+  const loc = (payload.location ?? "").trim();
+  const cat = (payload.age_category ?? "").trim();
+  const rem = (payload.remarks ?? "").trim();
+
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.sessions, {
+    method: "POST",
+    body: {
+      title: payload.title.trim() || "Training Session",
+      session_date: payload.session_date.trim(),
+      ...(startTime ? { start_time: startTime } : {}),
+      ...(endTime ? { end_time: endTime } : {}),
+      ...(loc ? { location: loc, venue: loc } : {}),
+      ...(cat && cat !== "all" ? { age_category: cat } : {}),
+      ...(rem ? { remarks: rem, description: rem } : {}),
+    },
+  });
+}
+
+export async function updateTrainingSession(
+  sessionId: number | string,
+  payload: Partial<CreateTrainingSessionPayload>
+) {
+  const startTime = toBackendTimeOrUndefined(payload.start_time);
+  const endTime = toBackendTimeOrUndefined(payload.end_time);
+  const loc = payload.location !== undefined ? payload.location.trim() : undefined;
+  const cat = payload.age_category !== undefined ? payload.age_category.trim() : undefined;
+  const rem = payload.remarks !== undefined ? payload.remarks.trim() : undefined;
+
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.sessionById(sessionId), {
+    method: "PUT",
+    body: {
+      ...(payload.title !== undefined ? { title: payload.title.trim() || "Training Session" } : {}),
+      ...(payload.session_date !== undefined ? { session_date: payload.session_date.trim() } : {}),
+      ...(startTime ? { start_time: startTime } : {}),
+      ...(endTime ? { end_time: endTime } : {}),
+      ...(loc !== undefined ? { location: loc, venue: loc } : {}),
+      ...(cat !== undefined ? { age_category: cat === "all" ? "" : cat } : {}),
+      ...(rem !== undefined ? { remarks: rem, description: rem } : {}),
+    },
+  });
+}
+
+export async function deleteTrainingSession(sessionId: number | string) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.sessionById(sessionId), {
+    method: "DELETE",
+  });
+}
+
 export async function fetchDailyAttendance(params?: {
   date?: string;
   age_category?: string;
+  session_id?: number | null;
 }): Promise<ApiResult<DailyAttendanceResponse | null>> {
   const qs = new URLSearchParams();
   if (params?.date) qs.set("date", params.date);
   if (params?.age_category && params.age_category !== "all") {
     qs.set("age_category", params.age_category);
+  }
+  if (params?.session_id && params.session_id > 0) {
+    qs.set("session_id", String(params.session_id));
   }
   const query = qs.toString();
   const url = query
@@ -1521,11 +1681,36 @@ export async function fetchDailyAttendance(params?: {
     unmarked: Number(summaryRaw.unmarked ?? 0) || 0,
   };
 
+  const resolvedDateRaw = String(root.date ?? params?.date ?? getLocalTodayISO()).trim();
+  const dateMatch = /^(\d{4}-\d{2}-\d{2})/.exec(resolvedDateRaw);
+  const resolvedDate = dateMatch ? dateMatch[1] : resolvedDateRaw;
+
+  const embeddedSessions = asObjectArray(root.sessions)
+    .map(normalizeTrainingSession)
+    .filter((s): s is TrainingSession => s !== null);
+
+  const sessionId = root.session_id ? Number(root.session_id) : embeddedSessions[0]?.id ?? null;
+  const weekend = isWeekendISO(resolvedDate);
+  const isTrainingDay =
+    typeof root.is_training_day === "boolean"
+      ? root.is_training_day
+      : weekend || sessionId !== null || embeddedSessions.length > 0;
+  const scheduleType =
+    String(root.schedule_type ?? "").trim() ||
+    (embeddedSessions.length > 0 || (sessionId !== null && !weekend)
+      ? "Added Training Session"
+      : weekend
+      ? "Regular Training"
+      : "No Training Scheduled");
+
   return {
     ...res,
     data: {
-      date: String(root.date ?? params?.date ?? getLocalTodayISO()),
-      session_id: root.session_id ? Number(root.session_id) : null,
+      date: resolvedDate,
+      session_id: sessionId,
+      is_training_day: isTrainingDay,
+      schedule_type: scheduleType,
+      sessions: embeddedSessions,
       summary,
       players,
     },
@@ -1534,6 +1719,7 @@ export async function fetchDailyAttendance(params?: {
 
 export async function markSingleDailyAttendance(payload: {
   date?: string;
+  session_id?: number | null;
   player_user_id: number;
   status: Exclude<AttendanceStatus, "">;
   remarks?: string;
@@ -1542,6 +1728,7 @@ export async function markSingleDailyAttendance(payload: {
     method: "POST",
     body: {
       ...(payload.date ? { date: payload.date } : {}),
+      ...(payload.session_id && payload.session_id > 0 ? { session_id: payload.session_id } : {}),
       player_id: payload.player_user_id,
       player_user_id: payload.player_user_id,
       status: payload.status,
@@ -1552,6 +1739,7 @@ export async function markSingleDailyAttendance(payload: {
 
 export async function markBulkDailyAttendance(payload: {
   date?: string;
+  session_id?: number | null;
   records: Array<{
     player_user_id: number;
     status: Exclude<AttendanceStatus, "">;
@@ -1562,6 +1750,7 @@ export async function markBulkDailyAttendance(payload: {
     method: "POST",
     body: {
       ...(payload.date ? { date: payload.date } : {}),
+      ...(payload.session_id && payload.session_id > 0 ? { session_id: payload.session_id } : {}),
       records: payload.records.map((r) => ({
         player_id: r.player_user_id,
         player_user_id: r.player_user_id,

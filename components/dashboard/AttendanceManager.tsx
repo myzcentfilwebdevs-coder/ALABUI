@@ -5,29 +5,38 @@ import Image from "next/image";
 import crest from "@/app/logo/logoALAB.png";
 import stadiumBg from "@/app/logo/backgoundimage.png";
 import {
+  createTrainingSession,
+  deleteTrainingSession,
   fetchAllAttendanceHistory,
   fetchDailyAttendance,
+  fetchTrainingSessions,
   getLocalTodayISO,
   markBulkDailyAttendance,
   markSingleDailyAttendance,
+  updateTrainingSession,
   type AllAttendanceHistoryResponse,
   type AttendanceStatus,
   type DailyAttendancePlayer,
   type DailyAttendanceResponse,
+  type TrainingSession,
 } from "@/lib/api";
 import {
   CalendarIcon,
   CheckIcon,
+  ClockIcon,
   CloseIcon,
   DownloadIcon,
   EditIcon,
   FilterIcon,
   HistoryIcon,
+  MapPinIcon,
   PlusIcon,
   SearchIcon,
+  TrashIcon,
   UsersIcon,
 } from "@/components/icons";
 import AddPlayerModal from "./AddPlayerModal";
+import ConfirmModal from "./ConfirmModal";
 import PlayerAttendanceDetail, { type PlayerAttendanceSummaryItem } from "./PlayerAttendanceDetail";
 import CustomSelect from "@/components/ui/CustomSelect";
 import CustomDatePicker from "@/components/ui/CustomDatePicker";
@@ -80,6 +89,22 @@ function formatTime(val: string | null): string {
   return parsed.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
 }
 
+function formatClockRange(start: string, end: string): string {
+  const fmt = (hhmm: string) => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(hhmm.trim());
+    if (!m) return hhmm;
+    const h = Number(m[1]);
+    const min = m[2];
+    const ampm = h >= 12 ? "PM" : "AM";
+    const h12 = h % 12 || 12;
+    return `${h12}:${min} ${ampm}`;
+  };
+  if (start && end) return `${fmt(start)} – ${fmt(end)}`;
+  if (start) return fmt(start);
+  if (end) return `Until ${fmt(end)}`;
+  return "";
+}
+
 function getInitials(first: string, last: string): string {
   const a = first.trim().charAt(0).toUpperCase();
   const b = last.trim().charAt(0).toUpperCase();
@@ -123,6 +148,8 @@ export default function AttendanceManager({
 
   // Data
   const [daily, setDaily] = useState<DailyAttendanceResponse | null>(null);
+  const [daySessions, setDaySessions] = useState<TrainingSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
   const [allHistory, setAllHistory] = useState<AllAttendanceHistoryResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -131,6 +158,21 @@ export default function AttendanceManager({
   // Selection & Bulk Actions
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [saving, setSaving] = useState<boolean>(false);
+
+  // Training Session Modal (Add / Edit / Delete Weekday or Custom Sessions)
+  const [sessionModalOpen, setSessionModalOpen] = useState<boolean>(false);
+  const [editingSession, setEditingSession] = useState<TrainingSession | null>(null);
+  const [sessTitle, setSessTitle] = useState<string>("");
+  const [sessDate, setSessDate] = useState<string>(today);
+  const [sessStartTime, setSessStartTime] = useState<string>("16:00");
+  const [sessEndTime, setSessEndTime] = useState<string>("18:00");
+  const [sessLocation, setSessLocation] = useState<string>("ALAB Football Field");
+  const [sessCategory, setSessCategory] = useState<string>("all");
+  const [sessRemarks, setSessRemarks] = useState<string>("");
+  const [savingSession, setSavingSession] = useState<boolean>(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [deletingSession, setDeletingSession] = useState<TrainingSession | null>(null);
+  const [deletingSessionBusy, setDeletingSessionBusy] = useState<boolean>(false);
 
   // Modals & Player Detail View
   const [addPlayerOpen, setAddPlayerOpen] = useState<boolean>(false);
@@ -147,7 +189,7 @@ export default function AttendanceManager({
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3200);
+    const t = setTimeout(() => setToast(null), 3600);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -156,13 +198,37 @@ export default function AttendanceManager({
     setError(null);
 
     if (viewMode === "daily") {
-      const res = await fetchDailyAttendance({
-        date,
-        age_category: teamFilter !== "all" ? teamFilter : undefined,
-      });
+      const [res, sessionsRes] = await Promise.all([
+        fetchDailyAttendance({
+          date,
+          age_category: teamFilter !== "all" ? teamFilter : undefined,
+          session_id: activeSessionId,
+        }),
+        fetchTrainingSessions({ date }),
+      ]);
       setLoading(false);
+
+      const mergedSessions =
+        sessionsRes.ok && sessionsRes.data.length > 0
+          ? sessionsRes.data
+          : res.ok && res.data
+          ? res.data.sessions
+          : [];
+      setDaySessions(mergedSessions);
+
       if (res.ok && res.data) {
         setDaily(res.data);
+        if (mergedSessions.length > 0) {
+          setActiveSessionId((prev) =>
+            prev && mergedSessions.some((s) => s.id === prev)
+              ? prev
+              : res.data?.session_id && mergedSessions.some((s) => s.id === res.data?.session_id)
+              ? res.data.session_id
+              : mergedSessions[0].id
+          );
+        } else {
+          setActiveSessionId(null);
+        }
       } else {
         setError(res.message || "Failed to load daily attendance.");
       }
@@ -179,7 +245,7 @@ export default function AttendanceManager({
         setError(res.message || "Failed to load attendance history.");
       }
     }
-  }, [viewMode, date, teamFilter]);
+  }, [viewMode, date, teamFilter, activeSessionId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -187,6 +253,114 @@ export default function AttendanceManager({
     }, 0);
     return () => clearTimeout(timer);
   }, [loadData]);
+
+  function openAddSessionModal(targetDate?: string) {
+    setEditingSession(null);
+    setSessTitle("Weekday Training Session");
+    setSessDate(targetDate || date);
+    setSessStartTime("16:00");
+    setSessEndTime("18:00");
+    setSessLocation("ALAB Football Field");
+    setSessCategory(teamFilter !== "all" ? teamFilter : "all");
+    setSessRemarks("");
+    setSessionError(null);
+    setSessionModalOpen(true);
+  }
+
+  function openEditSessionModal(session: TrainingSession) {
+    setEditingSession(session);
+    setSessTitle(session.title);
+    setSessDate(session.session_date || date);
+    setSessStartTime(session.start_time || "16:00");
+    setSessEndTime(session.end_time || "18:00");
+    setSessLocation(session.location || "");
+    setSessCategory(session.age_category || "all");
+    setSessRemarks(session.remarks || "");
+    setSessionError(null);
+    setSessionModalOpen(true);
+  }
+
+  async function handleSaveSession(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canRecord || savingSession) return;
+    if (!sessDate.trim()) {
+      setSessionError("Please choose a training date.");
+      return;
+    }
+
+    setSavingSession(true);
+    setSessionError(null);
+
+    const payload = {
+      title: sessTitle.trim() || "Training Session",
+      session_date: sessDate.trim(),
+      start_time: sessStartTime.trim() || undefined,
+      end_time: sessEndTime.trim() || undefined,
+      location: sessLocation.trim() || undefined,
+      age_category: sessCategory === "all" ? "" : sessCategory,
+      remarks: sessRemarks.trim() || undefined,
+    };
+
+    const res = editingSession
+      ? await updateTrainingSession(editingSession.id, payload)
+      : await createTrainingSession(payload);
+
+    setSavingSession(false);
+
+    if (res.ok) {
+      const createdId = Number(
+        (res.data?.session as Record<string, unknown> | undefined)?.session_id ??
+          (res.data?.session as Record<string, unknown> | undefined)?.id ??
+          res.data?.session_id ??
+          res.data?.id ??
+          0
+      );
+      const nextDate = sessDate.trim();
+      const nextSessionId = createdId > 0 ? createdId : nextDate !== date ? null : activeSessionId;
+      const stateWillReload =
+        nextDate !== date || viewMode !== "daily" || nextSessionId !== activeSessionId;
+
+      setSessionModalOpen(false);
+      setDate(nextDate);
+      setDraftDate(nextDate);
+      setViewMode("daily");
+      setDraftViewMode("daily");
+      setActiveSessionId(nextSessionId);
+      setToast({
+        type: "success",
+        message: editingSession
+          ? `Updated training session "${payload.title}".`
+          : `Added training session "${payload.title}" (${formatLongDate(payload.session_date)}). You can now mark attendance!`,
+      });
+      if (!stateWillReload) {
+        await loadData();
+      }
+      if (onAttendanceChanged) onAttendanceChanged();
+    } else {
+      setSessionError(res.message || "Failed to save training session.");
+    }
+  }
+
+  async function handleConfirmDeleteSession() {
+    if (!deletingSession || deletingSessionBusy) return;
+    setDeletingSessionBusy(true);
+    const res = await deleteTrainingSession(deletingSession.id);
+    setDeletingSessionBusy(false);
+
+    if (res.ok || res.status === 404) {
+      const title = deletingSession.title;
+      if (activeSessionId === deletingSession.id) {
+        setActiveSessionId(null);
+      }
+      setDeletingSession(null);
+      setToast({ type: "success", message: `Deleted training session "${title}".` });
+      await loadData();
+      if (onAttendanceChanged) onAttendanceChanged();
+    } else {
+      setToast({ type: "error", message: res.message || "Failed to delete training session." });
+      setDeletingSession(null);
+    }
+  }
 
   function openHistoryModal(player: PlayerAttendanceSummaryItem) {
     setDetailPlayer(player);
@@ -320,6 +494,9 @@ export default function AttendanceManager({
   }, [viewMode, daily, allHistory]);
 
   function handleApplySidebarFilters() {
+    if (draftDate !== date) {
+      setActiveSessionId(null);
+    }
     setDate(draftDate);
     setViewMode(draftViewMode);
     setTeamFilter(draftTeam);
@@ -331,6 +508,7 @@ export default function AttendanceManager({
   function handleResetFilters() {
     setDate(today);
     setDraftDate(today);
+    setActiveSessionId(null);
     setViewMode("daily");
     setDraftViewMode("daily");
     setTeamFilter("all");
@@ -349,6 +527,7 @@ export default function AttendanceManager({
     setSaving(true);
     const res = await markSingleDailyAttendance({
       date: modalDate,
+      session_id: modalDate === date ? activeSessionId : undefined,
       player_user_id: modalPlayerId,
       status: modalStatus,
       remarks: modalRemarks,
@@ -375,7 +554,11 @@ export default function AttendanceManager({
     }));
 
     setSaving(true);
-    const res = await markBulkDailyAttendance({ date, records });
+    const res = await markBulkDailyAttendance({
+      date,
+      session_id: activeSessionId,
+      records,
+    });
     setSaving(false);
 
     if (res.ok) {
@@ -447,6 +630,23 @@ export default function AttendanceManager({
   const ringPct = Math.min(100, Math.max(0, Math.round(stats.presentRate)));
   const ringOffset = ringCirc * (1 - ringPct / 100);
 
+  const isTrainingDay =
+    viewMode !== "daily" ||
+    Boolean(daily?.is_training_day) ||
+    daySessions.length > 0;
+
+  const scheduleLabel =
+    daySessions.length > 0
+      ? "Added Training Session"
+      : daily?.schedule_type || "Regular Training";
+
+  const scheduleBadgeClass =
+    /no training/i.test(scheduleLabel)
+      ? "border-amber-400/45 bg-amber-500/20 text-amber-200"
+      : /added/i.test(scheduleLabel)
+      ? "border-sky-400/45 bg-sky-500/20 text-sky-200"
+      : "border-emerald-400/45 bg-emerald-500/20 text-emerald-200";
+
   return (
     <div className="space-y-5">
       {detailPlayer ? (
@@ -506,11 +706,20 @@ export default function AttendanceManager({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Date Badge */}
+            {/* Date + Schedule Type Badge */}
             <div className="flex items-center gap-2.5 rounded-xl border border-blue-400/30 bg-[#051136]/80 px-3.5 py-2">
               <CalendarIcon className="h-4 w-4 text-sky-400" />
               <div className="leading-tight">
-                <p className="text-xs font-bold text-white">{formatLongDate(date)}</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="text-xs font-bold text-white">{formatLongDate(date)}</p>
+                  {viewMode === "daily" && daily && (
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[9.5px] font-bold ${scheduleBadgeClass}`}
+                    >
+                      {scheduleLabel}
+                    </span>
+                  )}
+                </div>
                 <p className="text-[10px] text-blue-200/75">
                   {viewMode === "daily"
                     ? date === today
@@ -524,18 +733,157 @@ export default function AttendanceManager({
             </div>
 
             {canRecord && (
-              <button
-                type="button"
-                onClick={openMarkNewModal}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
-              >
-                <PlusIcon className="h-4 w-4" />
-                Mark Attendance
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAddSessionModal(date)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/45 bg-[#061a52]/90 px-3.5 py-2.5 text-xs font-bold text-sky-100 shadow-[0_0_14px_rgba(56,189,248,0.28)] transition hover:border-sky-300 hover:bg-blue-700/60 hover:text-white"
+                >
+                  <PlusIcon className="h-4 w-4 text-sky-300" />
+                  Add Training Session
+                </button>
+                <button
+                  type="button"
+                  onClick={openMarkNewModal}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
+                >
+                  <PlusIcon className="h-4 w-4" />
+                  Mark Attendance
+                </button>
+              </>
             )}
           </div>
         </div>
       </div>
+
+      {/* ==================== WEEKDAY / SCHEDULED SESSIONS BAR ==================== */}
+      {viewMode === "daily" && !loading && daily && !isTrainingDay && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-[#181533]/85 to-[#061542]/90 px-4 py-3.5 shadow-[0_10px_28px_-12px_rgba(245,158,11,0.35)]">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/45">
+              <CalendarIcon className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-sm font-bold text-amber-100">
+                No Training Scheduled on {formatLongDate(date)}
+              </p>
+              <p className="mt-0.5 text-xs text-blue-100/80">
+                Regular club training is on Saturdays &amp; Sundays. Add a weekday training session
+                first to record attendance for this date.
+              </p>
+            </div>
+          </div>
+          {canRecord && (
+            <button
+              type="button"
+              onClick={() => openAddSessionModal(date)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(245,158,11,0.45)] transition hover:brightness-110"
+            >
+              <PlusIcon className="h-4 w-4" />
+              Add Weekday Training Session
+            </button>
+          )}
+        </div>
+      )}
+
+      {viewMode === "daily" && daySessions.length > 0 && (
+        <div className="dash-card rounded-2xl p-3.5 sm:p-4">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CalendarIcon className="h-4 w-4 text-sky-400" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-sky-200">
+                Scheduled Training Session{daySessions.length > 1 ? "s" : ""} ({daySessions.length})
+              </h3>
+            </div>
+            {canRecord && (
+              <button
+                type="button"
+                onClick={() => openAddSessionModal(date)}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
+              >
+                <PlusIcon className="h-3.5 w-3.5" />
+                Add Another Session
+              </button>
+            )}
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {daySessions.map((sess) => {
+              const isSelected = activeSessionId === sess.id;
+              const timeRange = formatClockRange(sess.start_time, sess.end_time);
+              return (
+                <div
+                  key={sess.id}
+                  className={`flex items-start justify-between gap-2 rounded-xl border p-3 transition ${
+                    isSelected
+                      ? "border-sky-400/75 bg-gradient-to-r from-blue-600/30 via-sky-500/15 to-[#06184c]/90 shadow-[0_0_16px_rgba(56,189,248,0.28)]"
+                      : "border-blue-400/20 bg-[#040f30]/80 hover:border-sky-400/45"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveSessionId(sess.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate text-xs font-extrabold text-white">
+                        {sess.title}
+                      </span>
+                      {sess.age_category && (
+                        <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                          {sess.age_category}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-blue-200/80">
+                      {timeRange && (
+                        <span className="inline-flex items-center gap-1">
+                          <ClockIcon className="h-3 w-3 text-sky-400" />
+                          {timeRange}
+                        </span>
+                      )}
+                      {sess.location && (
+                        <span className="inline-flex items-center gap-1">
+                          <MapPinIcon className="h-3 w-3 text-sky-400" />
+                          {sess.location}
+                        </span>
+                      )}
+                    </div>
+                    {sess.remarks && (
+                      <p className="mt-1 truncate text-[10px] italic text-blue-300/70">
+                        {sess.remarks}
+                      </p>
+                    )}
+                  </button>
+
+                  {canRecord && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditSessionModal(sess)}
+                        title="Edit training session"
+                        aria-label="Edit training session"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-[#06184a] text-blue-200 transition hover:border-sky-400 hover:text-white"
+                      >
+                        <EditIcon className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingSession(sess)}
+                        title="Delete training session"
+                        aria-label="Delete training session"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/25 hover:text-white"
+                      >
+                        <TrashIcon className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Feedback Toast */}
       {toast && (
@@ -1258,6 +1606,26 @@ export default function AttendanceManager({
             </div>
 
             <form method="post" onSubmit={handleSaveModalAttendance} className="space-y-4 p-5">
+              {modalDate === date && !isTrainingDay && daySessions.length === 0 && (
+                <div className="rounded-xl border border-amber-400/45 bg-amber-500/15 p-3 text-xs text-amber-100">
+                  <p className="font-bold">No training session scheduled on {formatLongDate(modalDate)}.</p>
+                  <p className="mt-0.5 text-[11px] text-amber-100/85">
+                    Add a weekday training session first before saving attendance.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMarkModalOpen(false);
+                      openAddSessionModal(modalDate);
+                    }}
+                    className="mt-2 inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-400"
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    Add Training Session for This Date
+                  </button>
+                </div>
+              )}
+
               {!editingPlayer && (
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-blue-200">
@@ -1334,6 +1702,194 @@ export default function AttendanceManager({
           </div>
         </div>
       )}
+
+      {/* ==================== ADD / EDIT TRAINING SESSION MODAL ==================== */}
+      {sessionModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
+            onClick={() => {
+              if (!savingSession) setSessionModalOpen(false);
+            }}
+          />
+          <div className="dash-card relative z-10 flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-sky-400/35 shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-blue-400/20 bg-gradient-to-r from-[#0a2368] to-[#07184a] px-5 py-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40">
+                  <CalendarIcon className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-white">
+                    {editingSession ? "Edit Training Session" : "Add Training Session"}
+                  </h3>
+                  <p className="text-xs text-blue-200/75">
+                    Schedule a weekday or extra training session
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={savingSession}
+                onClick={() => setSessionModalOpen(false)}
+                aria-label="Close session modal"
+                className="rounded-lg p-1.5 text-blue-200 hover:bg-white/10 hover:text-white disabled:opacity-40"
+              >
+                <CloseIcon className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              method="post"
+              onSubmit={handleSaveSession}
+              className="sidebar-scroll flex-1 space-y-3.5 overflow-y-auto p-5"
+            >
+              {sessionError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-rose-400/45 bg-rose-500/15 px-3.5 py-2.5 text-xs text-rose-200"
+                >
+                  {sessionError}
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-blue-200">
+                  Session Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={sessTitle}
+                  onChange={(e) => setSessTitle(e.target.value)}
+                  placeholder="e.g. Weekday Conditioning & Drills"
+                  className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-200">
+                    <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
+                    Training Date
+                  </label>
+                  <CustomDatePicker
+                    ariaLabel="Training session date"
+                    size="sm"
+                    value={sessDate}
+                    onChange={setSessDate}
+                    clearFallback={today}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-blue-200">
+                    Age Category
+                  </label>
+                  <CustomSelect
+                    ariaLabel="Session age category"
+                    size="sm"
+                    value={sessCategory}
+                    onChange={setSessCategory}
+                    className="w-full"
+                    options={[
+                      { value: "all", label: "All Divisions" },
+                      ...divisionOptions.map((div) => ({ value: div, label: div })),
+                    ]}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-blue-200">
+                    Start Time
+                  </label>
+                  <input
+                    type="time"
+                    value={sessStartTime}
+                    onChange={(e) => setSessStartTime(e.target.value)}
+                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-xs font-semibold text-white focus:border-sky-400 focus:outline-none [color-scheme:dark]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-blue-200">
+                    End Time
+                  </label>
+                  <input
+                    type="time"
+                    value={sessEndTime}
+                    onChange={(e) => setSessEndTime(e.target.value)}
+                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-xs font-semibold text-white focus:border-sky-400 focus:outline-none [color-scheme:dark]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-blue-200">
+                  Venue / Location
+                </label>
+                <input
+                  type="text"
+                  value={sessLocation}
+                  onChange={(e) => setSessLocation(e.target.value)}
+                  placeholder="e.g. ALAB Football Field"
+                  className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-blue-200">
+                  Notes / Remarks (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={sessRemarks}
+                  onChange={(e) => setSessRemarks(e.target.value)}
+                  placeholder="e.g. Bring blue training kit & shin guards"
+                  className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={savingSession}
+                  onClick={() => setSessionModalOpen(false)}
+                  className="rounded-xl border border-blue-400/25 bg-blue-950/60 px-4 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-900/60"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSession}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-5 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.55)] disabled:opacity-50"
+                >
+                  <CheckIcon className="h-4 w-4" />
+                  {savingSession
+                    ? "Saving..."
+                    : editingSession
+                    ? "Update Session"
+                    : "Save Training Session"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== DELETE SESSION CONFIRMATION MODAL ==================== */}
+      <ConfirmModal
+        open={deletingSession !== null}
+        title="Delete Training Session?"
+        message={`Are you sure you want to delete "${deletingSession?.title ?? ""}" (${
+          deletingSession ? formatLongDate(deletingSession.session_date) : ""
+        })?`}
+        confirmLabel="Delete Session"
+        busy={deletingSessionBusy}
+        onCancel={() => {
+          if (!deletingSessionBusy) setDeletingSession(null);
+        }}
+        onConfirm={() => void handleConfirmDeleteSession()}
+      />
 
       {/* ==================== ADD PLAYER MODAL ==================== */}
       <AddPlayerModal
