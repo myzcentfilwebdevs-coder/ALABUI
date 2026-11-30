@@ -377,7 +377,7 @@ export default function RbacManager({ currentUserRoleId, onSelfAccessUpdated }: 
         </div>
 
         {/* 4 Role Cards */}
-        <div className="relative mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="relative mt-4 grid grid-cols-2 gap-2.5 sm:mt-5 sm:gap-3 lg:grid-cols-4">
           {ROLES.map((role) => {
             const active = selectedRoleId === role.id;
             const count = (roleAccessMap[role.id] ?? []).length;
@@ -424,9 +424,9 @@ export default function RbacManager({ currentUserRoleId, onSelfAccessUpdated }: 
       </div>
 
       {/* Search + Filter Pills + Reset Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-1 flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:flex-1 sm:gap-2.5">
+          <div className="relative w-full sm:max-w-sm sm:flex-1">
             <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-300/65" />
             <input
               type="search"

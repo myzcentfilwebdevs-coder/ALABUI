@@ -846,25 +846,25 @@ export default function PlayersManager({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-2.5">
             {canLinkParent && (
               <button
                 type="button"
                 onClick={() => openLinkModal()}
-                className="inline-flex items-center gap-2 rounded-xl border border-sky-300/45 bg-[#051542]/80 px-4 py-2.5 text-xs font-bold text-white shadow-[0_4px_20px_rgba(2,12,42,0.55)] backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/65"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-sky-300/45 bg-[#051542]/80 px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_4px_20px_rgba(2,12,42,0.55)] backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/65 sm:flex-none sm:px-4"
               >
-                <LinkIcon className="h-4 w-4 text-sky-300" />
-                Link Player to Parent
+                <LinkIcon className="h-4 w-4 shrink-0 text-sky-300" />
+                <span className="truncate">Link Parent</span>
               </button>
             )}
             {canAddPlayer && (
               <button
                 type="button"
                 onClick={() => setAddPlayerOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_22px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_0_22px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300 sm:flex-none sm:px-4"
               >
-                <PlusIcon className="h-4 w-4" />
-                Add Player
+                <PlusIcon className="h-4 w-4 shrink-0" />
+                <span className="truncate">Add Player</span>
               </button>
             )}
           </div>

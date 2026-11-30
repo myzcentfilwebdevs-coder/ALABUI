@@ -604,7 +604,7 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
 
       {isAdminMode ? (
         <>
-          <div className="grid grid-cols-3 gap-1.5 xl:gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-1.5 xl:gap-2">
             <TextField
               label="First Name"
               name="first_name"
@@ -635,7 +635,7 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-1.5 xl:gap-2.5">
             <CustomDatePicker
               ariaLabel="Birthdate"
               variant="auth"
@@ -657,7 +657,7 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
         </>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-1.5 xl:gap-2.5">
             <TextField
               label="First Name"
               name="first_name"
@@ -679,7 +679,7 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-1.5 xl:gap-2.5">
             <TextField
               label="Last Name"
               name="last_name"
@@ -703,7 +703,7 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
         </>
       )}
 
-      <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-1.5 xl:gap-2.5">
         <TextField
           label="Username"
           name="username"
@@ -727,7 +727,7 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-1.5 xl:gap-2.5">
         <TextField
           label="Email Address"
           name="email"
@@ -749,7 +749,7 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 xl:gap-2.5">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-1.5 xl:gap-2.5">
         <PasswordField
           label="Password"
           name="password"

@@ -799,7 +799,7 @@ export default function AttendanceManager({
       ) : (
         <>
           {/* ==================== TOP ATTENDANCE HERO BANNER ==================== */}
-      <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] p-5 shadow-[0_16px_44px_-14px_rgba(37,99,235,0.55)]">
+      <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] p-4 shadow-[0_16px_44px_-14px_rgba(37,99,235,0.55)] sm:p-5">
         <Image
           src={stadiumBg}
           alt=""
@@ -811,12 +811,12 @@ export default function AttendanceManager({
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#041038]/92 via-[#072066]/65 to-[#040f33]/55" />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-sky-300/60 to-transparent" />
 
-        <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-blue-700 text-white shadow-[0_0_24px_rgba(56,189,248,0.6)]">
-              <CalendarIcon className="h-6 w-6" />
+        <div className="relative flex flex-wrap items-center justify-between gap-3.5 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-blue-700 text-white shadow-[0_0_24px_rgba(56,189,248,0.6)] sm:h-12 sm:w-12">
+              <CalendarIcon className="h-5 w-5 sm:h-6 sm:w-6" />
             </span>
-            <div>
+            <div className="min-w-0">
               <h2 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
                 Attendance
               </h2>
@@ -826,11 +826,11 @@ export default function AttendanceManager({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-2.5">
             {/* Date + Schedule Type Badge */}
-            <div className="flex items-center gap-2.5 rounded-xl border border-blue-400/30 bg-[#051136]/80 px-3.5 py-2">
-              <CalendarIcon className="h-4 w-4 text-sky-400" />
-              <div className="leading-tight">
+            <div className="flex w-full items-center gap-2.5 rounded-xl border border-blue-400/30 bg-[#051136]/80 px-3 py-2 sm:w-auto sm:px-3.5">
+              <CalendarIcon className="h-4 w-4 shrink-0 text-sky-400" />
+              <div className="min-w-0 leading-tight">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <p className="text-xs font-bold text-white">{formatLongDate(date)}</p>
                   {viewMode === "daily" && daily && (
@@ -854,26 +854,26 @@ export default function AttendanceManager({
             </div>
 
             {canRecord && (
-              <>
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <button
                   type="button"
                   onClick={() => openAddSessionModal(date)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/45 bg-[#061a52]/90 px-3.5 py-2.5 text-xs font-bold text-sky-100 shadow-[0_0_14px_rgba(56,189,248,0.28)] transition hover:border-sky-300 hover:bg-blue-700/60 hover:text-white"
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-[#061a52]/90 px-3 py-2.5 text-xs font-bold text-sky-100 shadow-[0_0_14px_rgba(56,189,248,0.28)] transition hover:border-sky-300 hover:bg-blue-700/60 hover:text-white sm:flex-none sm:px-3.5"
                 >
-                  <PlusIcon className="h-4 w-4 text-sky-300" />
-                  Add Training Session
+                  <PlusIcon className="h-4 w-4 shrink-0 text-sky-300" />
+                  <span className="truncate">Add Session</span>
                 </button>
                 {(!canViewCoachAttendance || attendanceTab === "players") && (
                   <button
                     type="button"
                     onClick={openMarkNewModal}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-3 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300 sm:flex-none sm:px-4"
                   >
-                    <PlusIcon className="h-4 w-4" />
-                    Mark Attendance
+                    <PlusIcon className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Mark Attendance</span>
                   </button>
                 )}
-              </>
+              </div>
             )}
           </div>
         </div>
@@ -911,7 +911,7 @@ export default function AttendanceManager({
               <h3 className="text-xs font-bold uppercase tracking-wider text-sky-200">
                 Scheduled Training Sessions ({allSessions.length})
               </h3>
-              <div className="inline-flex rounded-lg border border-blue-400/25 bg-[#040f30] p-0.5 text-[11px] font-bold">
+              <div className="inline-flex max-w-full flex-wrap rounded-lg border border-blue-400/25 bg-[#040f30] p-0.5 text-[11px] font-bold">
                 <button
                   type="button"
                   onClick={() => setSessionListTab("all")}
@@ -1142,7 +1142,7 @@ export default function AttendanceManager({
           ) : (
             <>
           {/* 4 KPI Cards matching mockup */}
-          <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4">
             <KpiCard
               icon={<UsersIcon className="h-5 w-5" />}
               iconClass="bg-gradient-to-br from-sky-400 to-blue-600 text-white shadow-[0_0_16px_rgba(56,189,248,0.5)]"
@@ -2162,7 +2162,7 @@ export default function AttendanceManager({
                     </div>
                   )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row">
                   <input
                     type="text"
                     value={sessLocation}
@@ -2173,7 +2173,7 @@ export default function AttendanceManager({
                   <button
                     type="button"
                     onClick={() => setSessMapOpen(true)}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/45 bg-gradient-to-r from-blue-600/80 to-sky-500/80 px-3 py-2 text-xs font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.35)] transition hover:from-blue-500 hover:to-sky-400"
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-gradient-to-r from-blue-600/80 to-sky-500/80 px-3 py-2 text-xs font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.35)] transition hover:from-blue-500 hover:to-sky-400"
                   >
                     <MapPinIcon className="h-3.5 w-3.5" />
                     {sessCoords ? "Edit Pin" : "Pin Map"}
@@ -2282,14 +2282,14 @@ function KpiCard({
   sub: string;
 }) {
   return (
-    <div className="dash-card flex items-center gap-3.5 rounded-2xl p-4">
-      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${iconClass}`}>
+    <div className="dash-card flex items-center gap-2.5 rounded-2xl p-3 sm:gap-3.5 sm:p-4">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11 ${iconClass}`}>
         {icon}
       </span>
       <div className="min-w-0 leading-tight">
-        <p className="truncate text-[11px] font-semibold text-blue-200/80">{label}</p>
-        <p className={`mt-1 text-2xl font-extrabold leading-none ${valueClass}`}>{value}</p>
-        <p className="mt-1 truncate text-[10px] text-blue-200/65">{sub}</p>
+        <p className="truncate text-[10.5px] font-semibold text-blue-200/80 sm:text-[11px]">{label}</p>
+        <p className={`mt-1 text-xl font-extrabold leading-none sm:text-2xl ${valueClass}`}>{value}</p>
+        <p className="mt-1 truncate text-[9.5px] text-blue-200/65 sm:text-[10px]">{sub}</p>
       </div>
     </div>
   );

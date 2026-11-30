@@ -43,6 +43,7 @@ import {
   UsersIcon,
 } from "@/components/icons";
 import RbacManager from "./RbacManager";
+import { parseVenueLocation } from "@/lib/venueLocation";
 import AttendanceManager from "./AttendanceManager";
 import PlayersManager from "./PlayersManager";
 import CustomSelect from "@/components/ui/CustomSelect";
@@ -712,45 +713,47 @@ export default function DashboardClient() {
       {/* Main Content */}
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         {/* Sticky Sleek Top Header Bar */}
-        <header className="sticky top-0 z-30 border-b border-blue-400/20 bg-[#040f33]/90 px-3.5 py-2.5 backdrop-blur-md sm:px-6 sm:py-3">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 border-b border-blue-400/20 bg-[#040f33]/92 px-3 py-2 backdrop-blur-md sm:px-6 sm:py-3">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 sm:gap-3">
             {/* Left Brand + Active View Subtitle */}
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
                 aria-label="Open menu"
-                className="rounded-xl border border-blue-400/25 bg-blue-950/70 p-2 text-blue-100 hover:bg-blue-900/70 lg:hidden"
+                className="shrink-0 rounded-xl border border-blue-400/25 bg-blue-950/70 p-1.5 text-blue-100 hover:bg-blue-900/70 sm:p-2 lg:hidden"
               >
                 <MenuIcon className="h-5 w-5" />
               </button>
 
-              <span className="hidden h-8 w-0.5 rounded-full bg-gradient-to-b from-sky-400 via-blue-500 to-transparent sm:block" />
+              <span className="hidden h-8 w-0.5 shrink-0 rounded-full bg-gradient-to-b from-sky-400 via-blue-500 to-transparent sm:block" />
 
-              <div>
-                <p className="font-display text-xl font-extrabold uppercase italic leading-none tracking-wide sm:text-2xl">
+              <div className="min-w-0">
+                <p className="font-display truncate text-base font-extrabold uppercase italic leading-none tracking-wide sm:text-2xl">
                   <span className="text-white">ALAB </span>
                   <span className="bg-gradient-to-r from-sky-200 to-blue-400 bg-clip-text text-transparent">
                     FOOTBALL CLUB
                   </span>
                 </p>
-                <p className="mt-0.5 text-xs font-medium text-sky-300/90">{headerSubtitle}</p>
+                <p className="mt-0.5 truncate text-[11px] font-medium text-sky-300/90 sm:text-xs">
+                  {headerSubtitle}
+                </p>
               </div>
             </div>
 
             {/* Right Refresh + Bell + User Pill */}
-            <div className="flex items-center gap-2.5">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
               <button
                 type="button"
                 onClick={() => void loadDashboard()}
                 disabled={loading}
                 title="Refresh"
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-blue-400/25 bg-blue-950/70 text-blue-200 transition hover:bg-blue-900/70 hover:text-white disabled:opacity-50"
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-blue-400/25 bg-blue-950/70 text-blue-200 transition hover:bg-blue-900/70 hover:text-white disabled:opacity-50 sm:h-9 sm:w-9"
               >
                 <RefreshIcon className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
               </button>
 
-              <div className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-blue-400/25 bg-blue-950/70 text-blue-100">
+              <div className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-blue-400/25 bg-blue-950/70 text-blue-100 sm:h-9 sm:w-9">
                 <BellIcon className="h-4 w-4" />
                 {data.stats.upcoming_tournaments + data.stats.pending_soa_count > 0 && (
                   <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white shadow">
@@ -765,11 +768,11 @@ export default function DashboardClient() {
                   if (profileGroup) navigateTab(`group:${profileGroup.parent.id}`);
                 }}
                 title={profileGroup ? "Open My Profile" : displayName}
-                className={`flex items-center gap-2.5 rounded-full border border-blue-400/30 bg-blue-950/80 py-1 pl-1.5 pr-3 transition ${
+                className={`flex items-center gap-2 rounded-full border border-blue-400/30 bg-blue-950/80 p-1 transition sm:gap-2.5 sm:py-1 sm:pl-1.5 sm:pr-3 ${
                   profileGroup ? "hover:border-sky-400/60 hover:bg-blue-900/70" : "cursor-default"
                 }`}
               >
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-sky-400 text-xs font-bold text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-sky-400 text-xs font-bold text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]">
                   {displayName.charAt(0).toUpperCase()}
                 </span>
                 <div className="hidden text-left leading-tight sm:block">
@@ -783,7 +786,7 @@ export default function DashboardClient() {
         </header>
 
         {/* Workspace Body */}
-        <main className="mx-auto w-full max-w-6xl flex-1 space-y-4 px-3.5 pb-24 pt-4 sm:space-y-5 sm:px-6 sm:pt-5 lg:pb-6">
+        <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 space-y-4 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3.5 sm:space-y-5 sm:px-6 sm:pt-5 lg:pb-6">
           {error && (
             <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-4 py-3 text-sm text-rose-200">
               {error}
@@ -803,7 +806,7 @@ export default function DashboardClient() {
             <>
               {/* Row 1: Full-Width Hero Welcome Banner */}
               <section>
-                <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] p-6 shadow-[0_14px_40px_-14px_rgba(37,99,235,0.55)] sm:p-7">
+                <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] p-4 shadow-[0_14px_40px_-14px_rgba(37,99,235,0.55)] sm:p-7">
                   {/* Stadium panorama background with glowing soccer ball */}
                   <Image
                     src={stadiumBg}
@@ -846,7 +849,7 @@ export default function DashboardClient() {
               {/* Row 2: Upcoming Tournaments & Events (left) + Account & Attendance Donut (right) */}
               <section className="grid gap-5 lg:grid-cols-12">
                 {/* Upcoming Tournaments & Events */}
-                <div className="dash-card relative flex flex-col overflow-hidden rounded-2xl p-5 lg:col-span-7">
+                <div className="dash-card relative flex flex-col overflow-hidden rounded-2xl p-4 sm:p-5 lg:col-span-7">
                   <div className="pointer-events-none absolute -bottom-20 left-1/2 h-40 w-80 -translate-x-1/2 rounded-full bg-blue-500/20 blur-3xl" />
 
                   <div className="relative mb-4 flex items-center justify-between gap-2">
@@ -895,7 +898,8 @@ export default function DashboardClient() {
                       {data.upcoming_tournaments.slice(0, 4).map((t, idx) => {
                         const title = pickStr(t, ["name", "tournament_name", "title"], `Tournament #${idx + 1}`);
                         const date = formatDate(t.start_date ?? t.date ?? t.event_date);
-                        const location = pickStr(t, ["location", "venue", "address"], "ALAB Field");
+                        const rawLocation = pickStr(t, ["location", "venue", "address"], "ALAB Field");
+                        const location = parseVenueLocation(rawLocation).name || "ALAB Field";
                         const status = pickStr(t, ["status"], "Upcoming");
                         return (
                           <div
@@ -925,7 +929,7 @@ export default function DashboardClient() {
                 </div>
 
                 {/* Account & Attendance (Circular Progress Ring + Present / Absent) */}
-                <div className="dash-card relative flex flex-col overflow-hidden rounded-2xl p-5 lg:col-span-5">
+                <div className="dash-card relative flex flex-col overflow-hidden rounded-2xl p-4 sm:p-5 lg:col-span-5">
                   <div className="mb-4 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/30">
@@ -1216,7 +1220,7 @@ export default function DashboardClient() {
         {/* Mobile Bottom Quick Navigation Bar (Phones & Small Tablets) */}
         <nav
           aria-label="Mobile quick navigation"
-          className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-blue-400/25 bg-[#040d2a]/95 px-2 py-1.5 backdrop-blur-lg lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-blue-400/25 bg-[#040d2a]/95 px-1.5 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-lg lg:hidden"
         >
           {data.has_dashboard_access && (
             <button

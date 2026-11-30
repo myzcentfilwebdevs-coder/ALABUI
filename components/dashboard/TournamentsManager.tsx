@@ -1148,7 +1148,7 @@ export default function TournamentsManager({
   return (
     <div className="space-y-4">
       {/* ==================== TOP STADIUM HERO BANNER (Matches Mockup!) ==================== */}
-      <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] px-5 py-5 shadow-[0_16px_44px_-14px_rgba(37,99,235,0.6)] sm:px-6">
+      <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] px-4 py-4 shadow-[0_16px_44px_-14px_rgba(37,99,235,0.6)] sm:px-6 sm:py-5">
         <Image
           src={stadiumBg}
           alt=""
@@ -1198,12 +1198,12 @@ export default function TournamentsManager({
         ) : (
           /* Active Tournament Hero Banner */
           <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-            <div className="flex items-center gap-4">
+            <div className="flex min-w-0 items-center gap-3 sm:gap-4">
               <div className="hidden shrink-0 drop-shadow-[0_8px_24px_rgba(226,232,240,0.35)] sm:block">
                 <SilverTrophyGraphic className="h-[82px] w-[82px]" />
               </div>
 
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-block rounded-full border border-sky-300/45 bg-gradient-to-r from-blue-600/80 to-sky-500/75 px-3 py-0.5 text-[11px] font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.4)]">
                     Current Tournament
@@ -1217,7 +1217,7 @@ export default function TournamentsManager({
                       value={String(detail.id)}
                       onChange={(val) => void handleSwitchTournament(Number(val))}
                       leadingIcon={<TrophyIcon className="h-3 w-3" />}
-                      className="max-w-[230px]"
+                      className="max-w-full sm:max-w-[230px]"
                       menuMinWidth={220}
                       options={tournaments.map((t) => ({
                         value: String(t.id),
@@ -1239,7 +1239,7 @@ export default function TournamentsManager({
                   )}
                 </div>
 
-                <h2 className="mt-1.5 truncate text-2xl font-extrabold tracking-tight text-white drop-shadow-xs sm:text-3xl">
+                <h2 className="mt-1.5 break-words text-xl font-extrabold tracking-tight text-white drop-shadow-xs sm:truncate sm:text-3xl">
                   {detail.title}
                 </h2>
                 <div className="mt-1 flex flex-wrap items-center gap-2.5">
@@ -1370,7 +1370,7 @@ export default function TournamentsManager({
 
               {/* Search + Filter + Refresh */}
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[180px] flex-1 sm:w-52 sm:flex-none">
+                <div className="relative w-full sm:w-52 sm:flex-none">
                   <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-300/65" />
                   <input
                     type="search"
@@ -1754,8 +1754,8 @@ export default function TournamentsManager({
                           )}
                         </div>
 
-                        <div className="overflow-x-auto">
-                          <table className="w-full min-w-[520px] text-left text-xs">
+                        <div className="sidebar-scroll overflow-x-auto">
+                          <table className="w-full min-w-[460px] text-left text-xs">
                             <thead>
                               <tr className="border-b border-blue-400/15 bg-[#040f30]/75 text-[11px] font-bold uppercase text-blue-200/75">
                                 <th className="w-10 px-3 py-2.5 text-center">#</th>
@@ -2301,7 +2301,7 @@ export default function TournamentsManager({
             <form
               method="post"
               onSubmit={handleSaveTournament}
-              className="flex-1 space-y-4 overflow-y-auto p-5"
+              className="sidebar-scroll flex-1 space-y-4 overflow-y-auto p-4 sm:p-5"
             >
               {tModalError && (
                 <div
@@ -2344,7 +2344,7 @@ export default function TournamentsManager({
                       </div>
                     )}
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row">
                     <input
                       type="text"
                       required
@@ -2356,7 +2356,7 @@ export default function TournamentsManager({
                     <button
                       type="button"
                       onClick={() => setVenueMapOpen(true)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/45 bg-gradient-to-r from-blue-600/80 to-sky-500/80 px-3 py-2 text-xs font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.35)] transition hover:from-blue-500 hover:to-sky-400"
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-gradient-to-r from-blue-600/80 to-sky-500/80 px-3 py-2 text-xs font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.35)] transition hover:from-blue-500 hover:to-sky-400"
                     >
                       <MapPinIcon className="h-3.5 w-3.5" />
                       {tVenueCoords ? "Edit Pin" : "Pin Map"}
@@ -2370,7 +2370,7 @@ export default function TournamentsManager({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-200">
                     <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />

@@ -326,7 +326,7 @@ export default function UserManagementManager({
   return (
     <div className="space-y-5">
       {/* ==================== STADIUM HERO BANNER ==================== */}
-      <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] p-5 shadow-[0_16px_44px_-14px_rgba(37,99,235,0.55)]">
+      <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] p-4 shadow-[0_16px_44px_-14px_rgba(37,99,235,0.55)] sm:p-5">
         <Image
           src={stadiumBg}
           alt=""
@@ -527,7 +527,7 @@ export default function UserManagementManager({
 
             {/* Search + Status Filter */}
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              <div className="relative min-w-[200px] flex-1 sm:w-64 sm:flex-none">
+              <div className="relative w-full sm:w-64 sm:flex-none">
                 <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-300/65" />
                 <input
                   type="search"
