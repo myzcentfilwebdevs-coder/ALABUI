@@ -1443,17 +1443,17 @@ export default function PlayersManager({
               </div>
 
               {/* Desktop Table View (>= md) */}
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[720px] border-collapse text-left text-xs">
+              <div className="sidebar-scroll hidden flex-1 overflow-x-auto md:block">
+                <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-blue-400/20 bg-[#051238]/75 text-[11px] font-bold uppercase tracking-wider text-blue-200/75">
-                      <th className="w-10 px-4 py-3">#</th>
-                      <th className="px-3 py-3">Player</th>
-                      <th className="px-3 py-3">Team</th>
-                      <th className="px-3 py-3">Position / #</th>
-                      <th className="px-3 py-3">Status</th>
-                      <th className="px-3 py-3">Parent</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
+                      <th className="w-8 py-3 pl-4 pr-1.5">#</th>
+                      <th className="px-2.5 py-3">Player</th>
+                      <th className="px-2 py-3 whitespace-nowrap">Team</th>
+                      <th className="px-2 py-3 whitespace-nowrap">Position / #</th>
+                      <th className="px-2 py-3 whitespace-nowrap">Status</th>
+                      <th className="px-2 py-3">Parent</th>
+                      <th className="py-3 pl-1.5 pr-4 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-blue-400/15">
@@ -1474,23 +1474,23 @@ export default function PlayersManager({
                           key={`${player.link_id ?? "p"}-${player.player_user_id}`}
                           className="transition hover:bg-blue-600/15"
                         >
-                          <td className="px-4 py-3 font-semibold text-blue-200/75">{rowNum}</td>
+                          <td className="py-3 pl-4 pr-1.5 font-semibold text-blue-200/75">{rowNum}</td>
 
                           {/* PLAYER */}
-                          <td className="px-3 py-3">
+                          <td className="px-2.5 py-3">
                             <button
                               type="button"
                               onClick={() => setDetailPlayer(player)}
-                              className="group flex items-center gap-3 text-left"
+                              className="group flex min-w-0 items-center gap-2.5 text-left"
                             >
-                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-sky-400/45 bg-gradient-to-br from-blue-500/80 to-indigo-900 text-xs font-extrabold text-white shadow-[0_0_12px_rgba(56,189,248,0.35)]">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-400/45 bg-gradient-to-br from-blue-500/80 to-indigo-900 text-[11px] font-extrabold text-white shadow-[0_0_12px_rgba(56,189,248,0.35)]">
                                 {getInitials(fullName)}
                               </span>
-                              <div className="min-w-0 leading-tight">
-                                <p className="truncate text-sm font-bold text-white transition group-hover:text-sky-300">
+                              <div className="min-w-0 max-w-[150px] leading-tight xl:max-w-[175px]">
+                                <p className="truncate text-[13px] font-bold text-white transition group-hover:text-sky-300">
                                   {displayName}
                                 </p>
-                                <p className="mt-0.5 font-mono text-[11px] text-blue-200/65">
+                                <p className="mt-0.5 font-mono text-[10.5px] text-blue-200/65">
                                   {formatAlabCode(player.player_user_id)}
                                 </p>
                               </div>
@@ -1498,22 +1498,22 @@ export default function PlayersManager({
                           </td>
 
                           {/* TEAM */}
-                          <td className="px-3 py-3">
-                            <div className="inline-flex items-center gap-2 font-semibold text-blue-100">
+                          <td className="px-2 py-3 whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5 font-semibold text-blue-100">
                               <Image
                                 src={crest}
                                 alt="ALAB FC"
-                                className="h-5 w-auto shrink-0 drop-shadow-[0_0_6px_rgba(56,189,248,0.4)]"
+                                className="h-4.5 w-auto shrink-0 drop-shadow-[0_0_6px_rgba(56,189,248,0.4)]"
                               />
                               <span>{player.age_category || "ALAB FC"}</span>
                             </div>
                           </td>
 
                           {/* POSITION / AGE / JERSEY */}
-                          <td className="px-3 py-3 text-blue-100/90">
-                            <div className="flex items-center gap-1.5">
+                          <td className="px-2 py-3 text-blue-100/90">
+                            <div className="flex flex-wrap items-center gap-1">
                               {player.age !== null && (
-                                <span className="font-bold text-white">{player.age} yrs</span>
+                                <span className="font-bold text-white whitespace-nowrap">{player.age} yrs</span>
                               )}
                               {player.position && (
                                 <span className="font-medium text-blue-100">{player.position}</span>
@@ -1532,14 +1532,14 @@ export default function PlayersManager({
                           </td>
 
                           {/* STATUS */}
-                          <td className="px-3 py-3">
+                          <td className="px-2 py-3 whitespace-nowrap">
                             {isActive ? (
-                              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.2)]">
+                              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-bold text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.2)]">
                                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                                 Active
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-bold text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.2)]">
+                              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-bold text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.2)]">
                                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
                                 Pending
                               </span>
@@ -1547,19 +1547,19 @@ export default function PlayersManager({
                           </td>
 
                           {/* PARENT (Lists ALL linked parents clearly!) */}
-                          <td className="px-3 py-3">
+                          <td className="px-2 py-3">
                             {links.length > 0 ? (
                               <div className="space-y-1.5">
                                 {links.map((link, lIdx) => (
                                   <div
                                     key={`${link.link_id ?? link.parent_user_id ?? lIdx}`}
-                                    className="group/parent flex items-center justify-between gap-2"
+                                    className="group/parent flex items-center justify-between gap-1.5"
                                   >
-                                    <div className="flex min-w-0 items-center gap-2">
+                                    <div className="flex min-w-0 items-center gap-1.5">
                                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-blue-400/35 bg-blue-900/80 text-[10px] font-bold text-sky-200">
                                         {getInitials(link.parent_name)}
                                       </span>
-                                      <div className="min-w-0 leading-tight">
+                                      <div className="min-w-0 max-w-[115px] leading-tight xl:max-w-[140px]">
                                         <p className="truncate text-xs font-semibold text-white">
                                           {link.parent_name}
                                         </p>
@@ -1594,7 +1594,7 @@ export default function PlayersManager({
                               <button
                                 type="button"
                                 onClick={() => openLinkModal(player.player_user_id)}
-                                className="inline-flex items-center gap-1 rounded-full border border-dashed border-sky-400/45 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/25 hover:text-white"
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-dashed border-sky-400/45 bg-sky-500/10 px-2 py-1 text-[10.5px] font-semibold text-sky-200 transition hover:bg-sky-500/25 hover:text-white"
                               >
                                 <LinkIcon className="h-3 w-3" />
                                 Link Parent
@@ -1605,8 +1605,8 @@ export default function PlayersManager({
                           </td>
 
                           {/* ACTIONS */}
-                          <td className="px-4 py-3">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="py-3 pl-1.5 pr-4 whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"
                                 onClick={() => setDetailPlayer(player)}
