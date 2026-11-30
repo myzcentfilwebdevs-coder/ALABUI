@@ -32,9 +32,9 @@ const DEFAULT_CENTER: [number, number] = [14.5547, 121.0244];
 function createAlabLogoVenuePin(L: typeof LType) {
   return L.icon({
     iconUrl: ALAB_MAP_PIN_DATA_URI,
-    iconSize: [34, 40],
-    iconAnchor: [17, 39],
-    tooltipAnchor: [0, -39],
+    iconSize: [36, 42],
+    iconAnchor: [18, 41],
+    tooltipAnchor: [0, -40],
     className: "alab-pin-marker",
   });
 }
@@ -378,8 +378,27 @@ function VenueMapNavigatorFullscreen({
 
       L.control.zoom({ position: "bottomright" }).addTo(map);
 
-      const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
+      const streetLayer = L.tileLayer(
+        "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+        {
+          subdomains: "abcd",
+          maxZoom: 20,
+        }
+      );
+      const esriStreetFallback = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+        { maxZoom: 19 }
+      );
+      let streetErrors = 0;
+      let switchedToFallback = false;
+      streetLayer.on("tileerror", () => {
+        streetErrors += 1;
+        if (streetErrors >= 3 && !switchedToFallback && map.hasLayer(streetLayer)) {
+          switchedToFallback = true;
+          map.removeLayer(streetLayer);
+          esriStreetFallback.addTo(map);
+          streetLayerRef.current = esriStreetFallback;
+        }
       });
       const satLayer = L.tileLayer(
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -620,7 +639,15 @@ function VenueMapNavigatorFullscreen({
           </div>
         ) : gpsWarning ? (
           <div className="pointer-events-auto inline-flex max-w-md items-center gap-2 rounded-xl border border-amber-400/50 bg-[#041034]/92 px-3 py-1.5 text-[11px] font-semibold text-amber-200 shadow-xl backdrop-blur-md">
-            <span>{gpsWarning}</span>
+            <span className="min-w-0 flex-1">{gpsWarning}</span>
+            <button
+              type="button"
+              onClick={() => setGpsWarning(null)}
+              aria-label="Dismiss GPS notice"
+              className="shrink-0 rounded p-0.5 text-amber-200/80 hover:bg-white/10 hover:text-white"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
           </div>
         ) : null}
       </div>
@@ -672,21 +699,21 @@ function VenueMapNavigatorFullscreen({
           type="button"
           onClick={handleToggleLiveTracking}
           disabled={!destCoords}
-          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold shadow-xl backdrop-blur-md transition disabled:opacity-45 ${
+          className={`pointer-events-auto inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold shadow-xl backdrop-blur-md transition disabled:opacity-45 sm:px-3 sm:py-2 ${
             liveTracking
               ? "border border-emerald-300 bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.6)]"
               : "border border-sky-300/60 bg-gradient-to-r from-blue-600/95 to-sky-500/95 text-white shadow-[0_0_16px_rgba(56,189,248,0.5)]"
           }`}
         >
           <MapPinIcon className="h-3.5 w-3.5" />
-          {liveTracking ? "GPS On" : "Live GPS"}
+          {liveTracking ? "GPS On" : "GPS"}
         </button>
 
         {destCoords && (
           <button
             type="button"
             onClick={() => setPickingStart((v) => !v)}
-            className={`pointer-events-auto rounded-xl border px-3 py-2 text-[11px] font-bold shadow-xl backdrop-blur-md transition ${
+            className={`pointer-events-auto rounded-xl border px-2.5 py-1.5 text-[11px] font-bold shadow-xl backdrop-blur-md transition sm:px-3 sm:py-2 ${
               pickingStart
                 ? "border-amber-300 bg-amber-500 text-slate-950"
                 : "border-sky-400/50 bg-[#041034]/90 text-sky-100 hover:border-sky-300 hover:bg-blue-700/80 hover:text-white"
@@ -700,7 +727,7 @@ function VenueMapNavigatorFullscreen({
           <button
             type="button"
             onClick={handleCenterOnVenue}
-            className="pointer-events-auto rounded-xl border border-sky-400/50 bg-[#041034]/90 px-3 py-2 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80 hover:text-white"
+            className="pointer-events-auto rounded-xl border border-sky-400/50 bg-[#041034]/90 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80 hover:text-white sm:px-3 sm:py-2"
           >
             Venue
           </button>
@@ -710,7 +737,7 @@ function VenueMapNavigatorFullscreen({
           <button
             type="button"
             onClick={handleFitFullRoute}
-            className="pointer-events-auto rounded-xl border border-sky-400/50 bg-[#041034]/90 px-3 py-2 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80 hover:text-white"
+            className="pointer-events-auto rounded-xl border border-sky-400/50 bg-[#041034]/90 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80 hover:text-white sm:px-3 sm:py-2"
           >
             Route
           </button>
@@ -720,7 +747,7 @@ function VenueMapNavigatorFullscreen({
           <button
             type="button"
             onClick={() => setShowSteps((s) => !s)}
-            className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-sky-400/50 bg-[#041034]/90 px-3 py-2 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:text-white"
+            className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-sky-400/50 bg-[#041034]/90 px-2.5 py-1.5 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:text-white sm:px-3 sm:py-2"
           >
             Steps
             <ChevronDownIcon

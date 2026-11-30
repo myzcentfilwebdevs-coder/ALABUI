@@ -210,6 +210,9 @@ input[type="password"]::-ms-clear {
   font-family: var(--font-sans), system-ui, sans-serif;
   background: #0b1938;
 }
+.leaflet-container img.leaflet-tile {
+  mix-blend-mode: normal !important;
+}
 .leaflet-tooltip {
   background: rgba(4, 16, 52, 0.94) !important;
   color: #ffffff !important;
@@ -224,9 +227,11 @@ input[type="password"]::-ms-clear {
   border-top-color: rgba(56, 189, 248, 0.55) !important;
 }
 .leaflet-container .leaflet-marker-pane img.alab-pin-marker {
-  width: 34px !important;
-  height: 40px !important;
-  max-width: 34px !important;
-  max-height: 40px !important;
-  filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.95)) drop-shadow(0 4px 10px rgba(14, 165, 233, 0.8));
+  width: 36px !important;
+  height: 42px !important;
+  max-width: 36px !important;
+  max-height: 42px !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  display: block !important;
 }

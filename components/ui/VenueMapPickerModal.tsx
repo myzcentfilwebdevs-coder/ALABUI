@@ -43,8 +43,8 @@ const DEFAULT_ZOOM = 12;
 function createAlabLogoPinIcon(L: typeof LType) {
   return L.icon({
     iconUrl: ALAB_MAP_PIN_DATA_URI,
-    iconSize: [34, 40],
-    iconAnchor: [17, 39],
+    iconSize: [36, 42],
+    iconAnchor: [18, 41],
     className: "alab-pin-marker",
   });
 }
@@ -192,8 +192,27 @@ function VenueMapPickerFullscreen({
 
       L.control.zoom({ position: "bottomright" }).addTo(map);
 
-      const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
+      const streetLayer = L.tileLayer(
+        "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+        {
+          subdomains: "abcd",
+          maxZoom: 20,
+        }
+      );
+      const esriStreetFallback = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+        { maxZoom: 19 }
+      );
+      let streetErrors = 0;
+      let switchedToFallback = false;
+      streetLayer.on("tileerror", () => {
+        streetErrors += 1;
+        if (streetErrors >= 3 && !switchedToFallback && map.hasLayer(streetLayer)) {
+          switchedToFallback = true;
+          map.removeLayer(streetLayer);
+          esriStreetFallback.addTo(map);
+          streetLayerRef.current = esriStreetFallback;
+        }
       });
       const satLayer = L.tileLayer(
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
