@@ -50,6 +50,9 @@ import {
 } from "@/components/icons";
 import CustomSelect from "@/components/ui/CustomSelect";
 import CustomDatePicker from "@/components/ui/CustomDatePicker";
+import VenueLocationLink from "@/components/ui/VenueLocationLink";
+import VenueMapPickerModal from "@/components/ui/VenueMapPickerModal";
+import { formatVenueLocation, parseVenueLocation } from "@/lib/venueLocation";
 import ConfirmModal from "./ConfirmModal";
 
 const ALL_CATEGORIES = ["U-8", "U-10", "U-12", "U-14", "U-16", "U-18", "Senior"] as const;
@@ -370,6 +373,8 @@ export default function TournamentsManager({
   const [tTitle, setTTitle] = useState<string>("");
   const [tDescription, setTDescription] = useState<string>("");
   const [tVenue, setTVenue] = useState<string>("");
+  const [tVenueCoords, setTVenueCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [venueMapOpen, setVenueMapOpen] = useState<boolean>(false);
   const [tStartDate, setTStartDate] = useState<string>(todayISO);
   const [tEndDate, setTEndDate] = useState<string>(todayISO);
   const [tStatus, setTStatus] = useState<string>("Upcoming");
@@ -497,6 +502,7 @@ export default function TournamentsManager({
     setTTitle("");
     setTDescription("Play Hard. Dream Big.");
     setTVenue("");
+    setTVenueCoords(null);
     setTStartDate(todayISO);
     setTEndDate(todayISO);
     setTStatus("Upcoming");
@@ -508,10 +514,16 @@ export default function TournamentsManager({
   }
 
   function openEditTournamentModal(item: TournamentItem) {
+    const parsedVenue = parseVenueLocation(item.venue);
     setEditingTournamentId(item.id);
     setTTitle(item.title);
     setTDescription(item.description);
-    setTVenue(item.venue === "TBA" ? "" : item.venue);
+    setTVenue(parsedVenue.name === "TBA" ? "" : parsedVenue.name);
+    setTVenueCoords(
+      parsedVenue.hasCoords && parsedVenue.lat !== null && parsedVenue.lng !== null
+        ? { lat: parsedVenue.lat, lng: parsedVenue.lng }
+        : null
+    );
     setTStartDate(item.start_date || todayISO);
     setTEndDate(item.end_date || item.start_date || todayISO);
     setTStatus(item.status || "Upcoming");
@@ -564,12 +576,18 @@ export default function TournamentsManager({
       });
     }
 
+    const encodedVenue = formatVenueLocation(
+      tVenue,
+      tVenueCoords?.lat ?? null,
+      tVenueCoords?.lng ?? null
+    );
+
     setTSaving(true);
     const res = editingTournamentId
       ? await updateTournament(editingTournamentId, {
           title: tTitle,
           description: tDescription,
-          venue: tVenue,
+          venue: encodedVenue,
           start_date: tStartDate,
           end_date: tEndDate || tStartDate,
           age_categories: tCategories,
@@ -579,7 +597,7 @@ export default function TournamentsManager({
       : await createTournament({
           title: tTitle,
           description: tDescription,
-          venue: tVenue,
+          venue: encodedVenue,
           start_date: tStartDate,
           end_date: tEndDate || tStartDate,
           age_categories: tCategories,
@@ -1204,7 +1222,7 @@ export default function TournamentsManager({
                       options={tournaments.map((t) => ({
                         value: String(t.id),
                         label: `Switch: ${t.title}`,
-                        sublabel: t.venue || t.status || undefined,
+                        sublabel: parseVenueLocation(t.venue).name || t.status || undefined,
                       }))}
                     />
                   )}
@@ -1224,9 +1242,14 @@ export default function TournamentsManager({
                 <h2 className="mt-1.5 truncate text-2xl font-extrabold tracking-tight text-white drop-shadow-xs sm:text-3xl">
                   {detail.title}
                 </h2>
-                <p className="mt-0.5 text-xs italic text-blue-100/85 sm:text-sm">
-                  {detail.description ? `"${detail.description}"` : '"Play Hard. Dream Big."'}
-                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2.5">
+                  <p className="text-xs italic text-blue-100/85 sm:text-sm">
+                    {detail.description ? `"${detail.description}"` : '"Play Hard. Dream Big."'}
+                  </p>
+                  {detail.venue && detail.venue.toLowerCase() !== "tba" && (
+                    <VenueLocationLink venue={detail.venue} variant="pill" />
+                  )}
+                </div>
               </div>
             </div>
 
@@ -2045,7 +2068,8 @@ export default function TournamentsManager({
                             <div>
                               <p className="font-bold text-white">{t.title}</p>
                               <p className="text-[11px] text-blue-200/70">
-                                {formatPeriodRange(t.start_date, t.end_date)} • {t.venue}
+                                {formatPeriodRange(t.start_date, t.end_date)} •{" "}
+                                {parseVenueLocation(t.venue).name || "TBA"}
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
@@ -2119,11 +2143,13 @@ export default function TournamentsManager({
                     </div>
                     <div className="flex items-start gap-2.5">
                       <MapPinIcon className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-300/70">
-                          Venue
+                          Venue (Tap to Navigate)
                         </p>
-                        <p className="font-bold text-white">{detail.venue}</p>
+                        <div className="mt-0.5">
+                          <VenueLocationLink venue={detail.venue} variant="card" />
+                        </div>
                       </div>
                     </div>
                     <div className="flex items-start gap-2.5">
@@ -2301,15 +2327,46 @@ export default function TournamentsManager({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">Venue</label>
-                  <input
-                    type="text"
-                    required
-                    value={tVenue}
-                    onChange={(e) => setTVenue(e.target.value)}
-                    placeholder="e.g. Vermosa Sports Hub"
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
-                  />
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-blue-200">Venue</label>
+                    {tVenueCoords && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                          Exact Pin Set
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setTVenueCoords(null)}
+                          className="text-[10px] font-semibold text-blue-300/75 hover:text-rose-300"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={tVenue}
+                      onChange={(e) => setTVenue(e.target.value)}
+                      placeholder="e.g. Vermosa Sports Hub"
+                      className="min-w-0 flex-1 rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setVenueMapOpen(true)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/45 bg-gradient-to-r from-blue-600/80 to-sky-500/80 px-3 py-2 text-xs font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.35)] transition hover:from-blue-500 hover:to-sky-400"
+                    >
+                      <MapPinIcon className="h-3.5 w-3.5" />
+                      {tVenueCoords ? "Edit Pin" : "Pin Map"}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10.5px] text-blue-300/70">
+                    {tVenueCoords
+                      ? `Pinned at ${tVenueCoords.lat.toFixed(5)}, ${tVenueCoords.lng.toFixed(5)} — Parents can tap to auto-navigate.`
+                      : "Click Pin Map to pick the exact location so parents can tap & navigate."}
+                  </p>
                 </div>
               </div>
 
@@ -2948,6 +3005,22 @@ export default function TournamentsManager({
           </div>
         </div>
       )}
+
+      {/* ==================== INTERACTIVE MAP VENUE PICKER MODAL ==================== */}
+      <VenueMapPickerModal
+        open={venueMapOpen}
+        initialValue={formatVenueLocation(
+          tVenue,
+          tVenueCoords?.lat ?? null,
+          tVenueCoords?.lng ?? null
+        )}
+        title="Pin Tournament Venue Location"
+        onClose={() => setVenueMapOpen(false)}
+        onConfirm={(res) => {
+          setTVenue(res.name);
+          setTVenueCoords({ lat: res.lat, lng: res.lng });
+        }}
+      />
 
       {/* ==================== DELETE CONFIRMATION MODAL ==================== */}
       <ConfirmModal

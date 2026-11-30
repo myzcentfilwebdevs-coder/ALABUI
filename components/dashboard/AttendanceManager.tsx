@@ -41,6 +41,9 @@ import ConfirmModal from "./ConfirmModal";
 import PlayerAttendanceDetail, { type PlayerAttendanceSummaryItem } from "./PlayerAttendanceDetail";
 import CustomSelect from "@/components/ui/CustomSelect";
 import CustomDatePicker from "@/components/ui/CustomDatePicker";
+import VenueLocationLink from "@/components/ui/VenueLocationLink";
+import VenueMapPickerModal from "@/components/ui/VenueMapPickerModal";
+import { formatVenueLocation, parseVenueLocation } from "@/lib/venueLocation";
 
 type ViewMode = "daily" | "history-month" | "history-all";
 type StatusFilter = "all" | "Present" | "Absent" | "unmarked";
@@ -180,6 +183,8 @@ export default function AttendanceManager({
   const [sessStartTime, setSessStartTime] = useState<string>("16:00");
   const [sessEndTime, setSessEndTime] = useState<string>("18:00");
   const [sessLocation, setSessLocation] = useState<string>("ALAB Football Field");
+  const [sessCoords, setSessCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [sessMapOpen, setSessMapOpen] = useState<boolean>(false);
   const [sessCategories, setSessCategories] = useState<string[]>([]);
   const [sessRemarks, setSessRemarks] = useState<string>("");
   const [savingSession, setSavingSession] = useState<boolean>(false);
@@ -282,6 +287,7 @@ export default function AttendanceManager({
     setSessStartTime("16:00");
     setSessEndTime("18:00");
     setSessLocation("ALAB Football Field");
+    setSessCoords(null);
     setSessCategories(teamFilter !== "all" ? [teamFilter] : []);
     setSessRemarks("");
     setSessionError(null);
@@ -289,12 +295,18 @@ export default function AttendanceManager({
   }
 
   function openEditSessionModal(session: TrainingSession) {
+    const parsedLoc = parseVenueLocation(session.location);
     setEditingSession(session);
     setSessTitle(session.title);
     setSessDate(session.session_date || date);
     setSessStartTime(session.start_time || "16:00");
     setSessEndTime(session.end_time || "18:00");
-    setSessLocation(session.location || "");
+    setSessLocation(parsedLoc.name || "");
+    setSessCoords(
+      parsedLoc.hasCoords && parsedLoc.lat !== null && parsedLoc.lng !== null
+        ? { lat: parsedLoc.lat, lng: parsedLoc.lng }
+        : null
+    );
     setSessCategories(
       session.age_categories.length > 0
         ? session.age_categories
@@ -324,12 +336,18 @@ export default function AttendanceManager({
     setSavingSession(true);
     setSessionError(null);
 
+    const encodedLocation = formatVenueLocation(
+      sessLocation,
+      sessCoords?.lat ?? null,
+      sessCoords?.lng ?? null
+    );
+
     const payload = {
       title: sessTitle.trim() || "Training Session",
       session_date: sessDate.trim(),
       start_time: sessStartTime.trim() || undefined,
       end_time: sessEndTime.trim() || undefined,
-      location: sessLocation.trim() || undefined,
+      location: encodedLocation || undefined,
       age_categories: sessCategories,
       age_category: sessCategories.join(", "),
       remarks: sessRemarks.trim() || undefined,
@@ -955,59 +973,62 @@ export default function AttendanceManager({
                         : "border-blue-400/20 bg-[#040f30]/80 hover:border-sky-400/45"
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDate(sess.session_date);
-                        setDraftDate(sess.session_date);
-                        setViewMode("daily");
-                        setDraftViewMode("daily");
-                        setActiveSessionId(sess.id);
-                        setTeamFilter("all");
-                        setDraftTeam("all");
-                        setSelectedIds(new Set());
-                        setPage(1);
-                      }}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-xs font-extrabold text-white">
-                          {sess.title}
-                        </span>
-                        {badges.map((cat) => (
-                          <span
-                            key={`${sess.id}-${cat}`}
-                            className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-bold text-sky-200"
-                          >
-                            {cat}
+                    <div className="min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDate(sess.session_date);
+                          setDraftDate(sess.session_date);
+                          setViewMode("daily");
+                          setDraftViewMode("daily");
+                          setActiveSessionId(sess.id);
+                          setTeamFilter("all");
+                          setDraftTeam("all");
+                          setSelectedIds(new Set());
+                          setPage(1);
+                        }}
+                        className="w-full text-left"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-xs font-extrabold text-white">
+                            {sess.title}
                           </span>
-                        ))}
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-blue-200/80">
-                        <span className="inline-flex items-center gap-1 font-semibold text-sky-300">
-                          <CalendarIcon className="h-3 w-3" />
-                          {formatLongDate(sess.session_date)}
-                          {sess.day_name ? ` (${sess.day_name.slice(0, 3)})` : ""}
-                        </span>
-                        {timeRange && (
-                          <span className="inline-flex items-center gap-1">
-                            <ClockIcon className="h-3 w-3 text-sky-400" />
-                            {timeRange}
+                          {badges.map((cat) => (
+                            <span
+                              key={`${sess.id}-${cat}`}
+                              className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-bold text-sky-200"
+                            >
+                              {cat}
+                            </span>
+                          ))}
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-blue-200/80">
+                          <span className="inline-flex items-center gap-1 font-semibold text-sky-300">
+                            <CalendarIcon className="h-3 w-3" />
+                            {formatLongDate(sess.session_date)}
+                            {sess.day_name ? ` (${sess.day_name.slice(0, 3)})` : ""}
                           </span>
-                        )}
-                        {sess.location && (
-                          <span className="inline-flex items-center gap-1">
-                            <MapPinIcon className="h-3 w-3 text-sky-400" />
-                            {sess.location}
-                          </span>
-                        )}
-                      </div>
+                          {timeRange && (
+                            <span className="inline-flex items-center gap-1">
+                              <ClockIcon className="h-3 w-3 text-sky-400" />
+                              {timeRange}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+
+                      {sess.location && (
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                          <VenueLocationLink venue={sess.location} variant="inline" />
+                        </div>
+                      )}
+
                       {sess.remarks && (
                         <p className="mt-1 truncate text-[10px] italic text-blue-300/70">
                           {sess.remarks}
                         </p>
                       )}
-                    </button>
+                    </div>
 
                     {canRecord && (
                       <div className="flex shrink-0 items-center gap-1">
@@ -2122,16 +2143,42 @@ export default function AttendanceManager({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-blue-200">
-                  Venue / Location
-                </label>
-                <input
-                  type="text"
-                  value={sessLocation}
-                  onChange={(e) => setSessLocation(e.target.value)}
-                  placeholder="e.g. ALAB Football Field"
-                  className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
-                />
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-blue-200">
+                    Venue / Location
+                  </label>
+                  {sessCoords && (
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                        Exact Pin Set
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSessCoords(null)}
+                        className="text-[10px] font-semibold text-blue-300/75 hover:text-rose-300"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={sessLocation}
+                    onChange={(e) => setSessLocation(e.target.value)}
+                    placeholder="e.g. ALAB Football Field"
+                    className="min-w-0 flex-1 rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSessMapOpen(true)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/45 bg-gradient-to-r from-blue-600/80 to-sky-500/80 px-3 py-2 text-xs font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.35)] transition hover:from-blue-500 hover:to-sky-400"
+                  >
+                    <MapPinIcon className="h-3.5 w-3.5" />
+                    {sessCoords ? "Edit Pin" : "Pin Map"}
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -2173,6 +2220,22 @@ export default function AttendanceManager({
           </div>
         </div>
       )}
+
+      {/* ==================== INTERACTIVE MAP VENUE PICKER MODAL ==================== */}
+      <VenueMapPickerModal
+        open={sessMapOpen}
+        initialValue={formatVenueLocation(
+          sessLocation,
+          sessCoords?.lat ?? null,
+          sessCoords?.lng ?? null
+        )}
+        title="Pin Training Venue Location"
+        onClose={() => setSessMapOpen(false)}
+        onConfirm={(res) => {
+          setSessLocation(res.name);
+          setSessCoords({ lat: res.lat, lng: res.lng });
+        }}
+      />
 
       {/* ==================== DELETE SESSION CONFIRMATION MODAL ==================== */}
       <ConfirmModal
