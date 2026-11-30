@@ -11,6 +11,7 @@ import {
   fetchSOAs,
   fetchSOASettings,
   getLocalTodayISO,
+  sendOverdueSOAReminders,
   submitSOAPayment,
   updateSOASettings,
   verifySOAPayment,
@@ -22,6 +23,7 @@ import {
   type TrainingBillingMode,
 } from "@/lib/api";
 import {
+  CalendarIcon,
   CheckIcon,
   CloseIcon,
   EyeIcon,
@@ -168,6 +170,7 @@ export default function SOAManager({
   // Delete confirm
   const [deletingSOA, setDeletingSOA] = useState<SOARecord | null>(null);
   const [deletingBusy, setDeletingBusy] = useState<boolean>(false);
+  const [sendingReminders, setSendingReminders] = useState<boolean>(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -422,6 +425,27 @@ export default function SOAManager({
     }
   }
 
+  async function handleSendOverdueReminders(specificSoaId?: number, force = false) {
+    setSendingReminders(true);
+    const res = await sendOverdueSOAReminders({
+      ...(specificSoaId ? { soa_id: specificSoaId } : {}),
+      force,
+    });
+    setSendingReminders(false);
+    if (res.ok) {
+      setToast({
+        type: "success",
+        message: res.data?.message || "Overdue payment reminders processed.",
+      });
+      await loadAll();
+    } else {
+      setToast({
+        type: "error",
+        message: res.message || "Failed to send overdue reminders.",
+      });
+    }
+  }
+
   async function confirmDeleteSOA() {
     if (!deletingSOA) return;
     setDeletingBusy(true);
@@ -502,6 +526,15 @@ export default function SOAManager({
 
           {canManage && (
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={sendingReminders}
+                onClick={() => void handleSendOverdueReminders()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-3.5 py-2.5 text-xs font-bold text-amber-100 transition hover:bg-amber-500/35 disabled:opacity-50"
+              >
+                <CalendarIcon className="h-4 w-4 text-amber-300" />
+                {sendingReminders ? "Sending..." : "Email Overdue"}
+              </button>
               <button
                 type="button"
                 onClick={openSettingsModal}
@@ -1569,6 +1602,19 @@ export default function SOAManager({
 
               {selectedSOA.notes && (
                 <p className="text-xs italic text-blue-200/75">Notes: {selectedSOA.notes}</p>
+              )}
+
+              {canManage && selectedSOA.balance > 0 && selectedSOA.status.toLowerCase() === "overdue" && (
+                <div className="flex justify-end border-t border-blue-400/15 pt-3">
+                  <button
+                    type="button"
+                    disabled={sendingReminders}
+                    onClick={() => void handleSendOverdueReminders(selectedSOA.soa_id, true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-4 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/35 disabled:opacity-50"
+                  >
+                    {sendingReminders ? "Sending..." : "Send Overdue Reminder Email Now"}
+                  </button>
+                </div>
               )}
             </div>
           </div>

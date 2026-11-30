@@ -379,6 +379,7 @@ export default function TournamentsManager({
   const [tEndDate, setTEndDate] = useState<string>(todayISO);
   const [tStatus, setTStatus] = useState<string>("Upcoming");
   const [tFee, setTFee] = useState<string>("0");
+  const [tNotifyParents, setTNotifyParents] = useState<boolean>(true);
   const [tCategories, setTCategories] = useState<string[]>(["U-8", "U-10", "U-12", "U-14"]);
   const [tInitialMatches, setTInitialMatches] = useState<DraftMatchRow[]>([]);
   const [tSaving, setTSaving] = useState<boolean>(false);
@@ -603,16 +604,18 @@ export default function TournamentsManager({
           age_categories: tCategories,
           status: tStatus,
           registration_fee: Number(tFee) || 0,
+          notify_parents: tNotifyParents,
           matches: validInitialMatches,
         });
     setTSaving(false);
 
     if (res.ok) {
       setTourModalOpen(false);
+      const resObj = res.data as Record<string, unknown> | null;
+      const notifiedCount = Number(resObj?.notified_parents_count ?? 0) || 0;
       const createdId = Number(
-        (res.data as Record<string, unknown> | null)?.id ??
-          ((res.data as Record<string, unknown> | null)?.data as Record<string, unknown> | undefined)
-            ?.id ??
+        resObj?.id ??
+          (resObj?.data as Record<string, unknown> | undefined)?.id ??
           editingTournamentId ??
           0
       );
@@ -620,6 +623,8 @@ export default function TournamentsManager({
         type: "success",
         message: editingTournamentId
           ? "Tournament updated!"
+          : notifiedCount > 0
+          ? `Created "${tTitle.trim()}"! Sending email alerts to ${notifiedCount} parent(s) in selected age group(s).`
           : `Created "${tTitle.trim()}"! ALAB FC crest is ready on all matches.`,
       });
       await loadAll(createdId > 0 ? createdId : undefined);
@@ -2543,6 +2548,25 @@ export default function TournamentsManager({
                     />
                   ))}
                 </div>
+              )}
+
+              {!editingTournamentId && (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sky-400/25 bg-[#030c28]/80 px-3.5 py-2.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={tNotifyParents}
+                    onChange={(e) => setTNotifyParents(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-sky-400"
+                  />
+                  <span>
+                    <strong className="text-sky-200">
+                      Notify parents via email ({tCategories.length > 0 ? tCategories.join(", ") : "All Divisions"})
+                    </strong>
+                    <span className="block text-[11px] text-blue-200/70">
+                      Automatically emails linked parents whose child belongs to the selected age group(s).
+                    </span>
+                  </span>
+                </label>
               )}
 
               <div className="flex items-center justify-end gap-2 pt-2">

@@ -59,6 +59,7 @@ export const DASHBOARD_ENDPOINTS = {
     `${API_BASE_URL}/api/tournaments/roster/${rosterId}`,
   tournamentRosterConsent: (rosterId: number | string) =>
     `${API_BASE_URL}/api/tournaments/roster/${rosterId}/consent`,
+  tournamentNotify: (id: number | string) => `${API_BASE_URL}/api/tournaments/${id}/notify`,
   users: `${API_BASE_URL}/api/users`,
   userRole: (userId: number | string) => `${API_BASE_URL}/api/users/${userId}/role`,
   soas: `${API_BASE_URL}/api/soa`,
@@ -66,6 +67,7 @@ export const DASHBOARD_ENDPOINTS = {
   soaSettings: `${API_BASE_URL}/api/soa/settings`,
   soaComputePreview: `${API_BASE_URL}/api/soa/compute-preview`,
   soaGenerateMonthly: `${API_BASE_URL}/api/soa/generate-monthly`,
+  soaSendOverdueReminders: `${API_BASE_URL}/api/soa/send-overdue-reminders`,
   soaPay: (id: number | string) => `${API_BASE_URL}/api/soa/${id}/pay`,
   soaVerifyPayment: (paymentId: number | string) =>
     `${API_BASE_URL}/api/soa/payments/${paymentId}/verify`,
@@ -2794,6 +2796,7 @@ export interface CreateTournamentPayload {
   age_categories: string[];
   status?: string;
   registration_fee?: number;
+  notify_parents?: boolean;
   matches?: CreateMatchPayload[];
 }
 
@@ -3120,6 +3123,7 @@ export async function createTournament(payload: CreateTournamentPayload) {
       age_categories: payload.age_categories,
       status: payload.status || "Upcoming",
       registration_fee: Number(payload.registration_fee ?? 0) || 0,
+      notify_parents: payload.notify_parents !== false,
       ...(payload.matches && payload.matches.length > 0
         ? {
             matches: payload.matches.map((m) => ({
@@ -3872,5 +3876,36 @@ export async function submitSOAPayment(
 export async function verifySOAPayment(paymentId: number) {
   return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaVerifyPayment(paymentId), {
     method: "PATCH",
+  });
+}
+
+
+export async function sendOverdueSOAReminders(payload?: {
+  force?: boolean;
+  soa_id?: number;
+  cooldown_days?: number;
+}) {
+  return authRequest<{
+    message?: string;
+    result?: {
+      checked_overdue: number;
+      sent_soa_count: number;
+      sent_email_count: number;
+      skipped_cooldown: number;
+      skipped_no_email: number;
+      failed_count: number;
+    };
+  }>(DASHBOARD_ENDPOINTS.soaSendOverdueReminders, {
+    method: "POST",
+    body: payload ?? {},
+  });
+}
+
+export async function notifyTournamentParents(tournamentId: number) {
+  return authRequest<{
+    message?: string;
+    notified_parents_count?: number;
+  }>(DASHBOARD_ENDPOINTS.tournamentNotify(tournamentId), {
+    method: "POST",
   });
 }
