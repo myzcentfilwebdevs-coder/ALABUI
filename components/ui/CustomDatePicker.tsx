@@ -137,12 +137,12 @@ export default function CustomDatePicker({
   allowClear = true,
   clearFallback = "",
 }: CustomDatePickerProps) {
-  const todayISO = useMemo(() => getLocalTodayString(), []);
-  const initialParsed = parseISODate(value) ?? parseISODate(todayISO)!;
+  const initialParsed = parseISODate(value);
 
   const [open, setOpen] = useState(false);
-  const [viewYear, setViewYear] = useState(initialParsed.year);
-  const [viewMonth0, setViewMonth0] = useState(initialParsed.month0);
+  const [todayISO, setTodayISO] = useState("");
+  const [viewYear, setViewYear] = useState(initialParsed?.year ?? 2026);
+  const [viewMonth0, setViewMonth0] = useState(initialParsed?.month0 ?? 0);
   const [pickingMonthYear, setPickingMonthYear] = useState(false);
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -209,13 +209,18 @@ export default function CustomDatePicker({
     };
   }, [open, updatePosition]);
 
-  const cells = useMemo(() => buildCalendarGrid(viewYear, viewMonth0), [viewYear, viewMonth0]);
+  const cells = useMemo(
+    () => (open ? buildCalendarGrid(viewYear, viewMonth0) : []),
+    [open, viewYear, viewMonth0]
+  );
   const displayText = formatDisplayDate(value);
 
   function handleToggle() {
     if (disabled) return;
     if (!open) {
-      const parsed = parseISODate(value) ?? parseISODate(todayISO)!;
+      const today = getLocalTodayString();
+      setTodayISO(today);
+      const parsed = parseISODate(value) ?? parseISODate(today)!;
       setViewYear(parsed.year);
       setViewMonth0(parsed.month0);
       setPickingMonthYear(false);
@@ -374,7 +379,10 @@ export default function CustomDatePicker({
               /* Quick Year + Month Selector */
               <div className="mb-3 space-y-2.5">
                 <div className="sidebar-scroll flex gap-1 overflow-x-auto pb-1">
-                  {Array.from({ length: 72 }, (_, i) => new Date().getFullYear() + 2 - i).map(
+                  {Array.from(
+                    { length: 72 },
+                    (_, i) => (parseISODate(todayISO)?.year ?? viewYear) + 2 - i
+                  ).map(
                     (yr) => (
                       <button
                         key={yr}
