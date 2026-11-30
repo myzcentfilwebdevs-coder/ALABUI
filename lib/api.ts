@@ -1380,11 +1380,15 @@ export interface TrainingSession {
   id: number;
   title: string;
   session_date: string; // YYYY-MM-DD
+  day_name: string;
+  schedule_type: string;
   start_time: string;
   end_time: string;
   location: string;
   age_category: string;
+  age_categories: string[];
   remarks: string;
+  coach_name: string;
 }
 
 export interface CreateTrainingSessionPayload {
@@ -1394,6 +1398,7 @@ export interface CreateTrainingSessionPayload {
   end_time?: string;
   location?: string;
   age_category?: string;
+  age_categories?: string[];
   remarks?: string;
 }
 
@@ -1505,6 +1510,38 @@ function toBackendTimeOrUndefined(val?: string): string | undefined {
   return s;
 }
 
+function extractSessionAgeCategories(raw: Record<string, unknown>): { label: string; list: string[] } {
+  const list: string[] = [];
+  const seen = new Set<string>();
+  const add = (val: unknown) => {
+    if (!val) return;
+    if (typeof val === "object" && !Array.isArray(val)) {
+      const obj = val as Record<string, unknown>;
+      add(obj.details ?? obj.name ?? obj.label ?? "");
+      return;
+    }
+    const str = String(val).trim();
+    if (!str || str === "[object Object]") return;
+    for (const part of str.split(",")) {
+      const clean = part.trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        list.push(clean);
+      }
+    }
+  };
+
+  if (Array.isArray(raw.age_categories)) {
+    for (const item of raw.age_categories) add(item);
+  }
+  add(raw.age_category ?? raw.AgeCategory);
+
+  return {
+    label: list.join(", "),
+    list,
+  };
+}
+
 function normalizeTrainingSession(raw: Record<string, unknown>): TrainingSession | null {
   const id = Number(raw.session_id ?? raw.id ?? raw.SessionID ?? raw.ID ?? 0);
   if (!Number.isInteger(id) || id <= 0) return null;
@@ -1513,15 +1550,21 @@ function normalizeTrainingSession(raw: Record<string, unknown>): TrainingSession
   const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(rawDate);
   const sessionDate = isoMatch ? isoMatch[1] : rawDate;
 
+  const ageInfo = extractSessionAgeCategories(raw);
+
   return {
     id,
     title: String(raw.title ?? raw.session_title ?? raw.name ?? "Training Session").trim() || "Training Session",
     session_date: sessionDate,
+    day_name: String(raw.day_name ?? "").trim(),
+    schedule_type: String(raw.schedule_type ?? "").trim(),
     start_time: normalizeSessionTime(raw.start_time ?? raw.StartTime),
     end_time: normalizeSessionTime(raw.end_time ?? raw.EndTime),
     location: String(raw.location ?? raw.venue ?? raw.Location ?? "").trim(),
-    age_category: String(raw.age_category ?? raw.AgeCategory ?? "").trim(),
+    age_category: ageInfo.label,
+    age_categories: ageInfo.list,
     remarks: String(raw.remarks ?? raw.description ?? raw.notes ?? "").trim(),
+    coach_name: String(raw.coach_name ?? "").trim(),
   };
 }
 
@@ -1536,10 +1579,12 @@ export async function fetchTrainingSessions(params?: {
   date?: string;
   month?: string;
   age_category?: string;
+  upcoming?: boolean;
 }): Promise<ApiResult<TrainingSession[]>> {
   const qs = new URLSearchParams();
   if (params?.date) qs.set("date", params.date);
   if (params?.month) qs.set("month", params.month);
+  if (params?.upcoming) qs.set("upcoming", "true");
   if (params?.age_category && params.age_category !== "all") {
     qs.set("age_category", params.age_category);
   }
@@ -1574,6 +1619,9 @@ export async function createTrainingSession(payload: CreateTrainingSessionPayloa
   const endTime = toBackendTimeOrUndefined(payload.end_time);
   const loc = (payload.location ?? "").trim();
   const cat = (payload.age_category ?? "").trim();
+  const cats = (payload.age_categories ?? [])
+    .map((c) => c.trim())
+    .filter((c) => c && c.toLowerCase() !== "all");
   const rem = (payload.remarks ?? "").trim();
 
   return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.sessions, {
@@ -1584,7 +1632,11 @@ export async function createTrainingSession(payload: CreateTrainingSessionPayloa
       ...(startTime ? { start_time: startTime } : {}),
       ...(endTime ? { end_time: endTime } : {}),
       ...(loc ? { location: loc, venue: loc } : {}),
-      ...(cat && cat !== "all" ? { age_category: cat } : {}),
+      ...(cats.length > 0
+        ? { age_categories: cats, age_category: cats.join(", ") }
+        : cat && cat !== "all"
+        ? { age_category: cat, age_categories: [cat] }
+        : {}),
       ...(rem ? { remarks: rem, description: rem } : {}),
     },
   });
@@ -1598,6 +1650,10 @@ export async function updateTrainingSession(
   const endTime = toBackendTimeOrUndefined(payload.end_time);
   const loc = payload.location !== undefined ? payload.location.trim() : undefined;
   const cat = payload.age_category !== undefined ? payload.age_category.trim() : undefined;
+  const cats =
+    payload.age_categories !== undefined
+      ? payload.age_categories.map((c) => c.trim()).filter((c) => c && c.toLowerCase() !== "all")
+      : undefined;
   const rem = payload.remarks !== undefined ? payload.remarks.trim() : undefined;
 
   return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.sessionById(sessionId), {
@@ -1608,7 +1664,11 @@ export async function updateTrainingSession(
       ...(startTime ? { start_time: startTime } : {}),
       ...(endTime ? { end_time: endTime } : {}),
       ...(loc !== undefined ? { location: loc, venue: loc } : {}),
-      ...(cat !== undefined ? { age_category: cat === "all" ? "" : cat } : {}),
+      ...(cats !== undefined
+        ? { age_categories: cats, age_category: cats.join(", ") }
+        : cat !== undefined
+        ? { age_category: cat === "all" ? "" : cat, age_categories: cat && cat !== "all" ? [cat] : [] }
+        : {}),
       ...(rem !== undefined ? { remarks: rem, description: rem } : {}),
     },
   });

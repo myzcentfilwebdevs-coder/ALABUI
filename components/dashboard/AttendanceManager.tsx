@@ -149,6 +149,8 @@ export default function AttendanceManager({
   // Data
   const [daily, setDaily] = useState<DailyAttendanceResponse | null>(null);
   const [daySessions, setDaySessions] = useState<TrainingSession[]>([]);
+  const [allSessions, setAllSessions] = useState<TrainingSession[]>([]);
+  const [sessionListTab, setSessionListTab] = useState<"selected-date" | "all">("all");
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
   const [allHistory, setAllHistory] = useState<AllAttendanceHistoryResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -167,7 +169,7 @@ export default function AttendanceManager({
   const [sessStartTime, setSessStartTime] = useState<string>("16:00");
   const [sessEndTime, setSessEndTime] = useState<string>("18:00");
   const [sessLocation, setSessLocation] = useState<string>("ALAB Football Field");
-  const [sessCategory, setSessCategory] = useState<string>("all");
+  const [sessCategories, setSessCategories] = useState<string[]>([]);
   const [sessRemarks, setSessRemarks] = useState<string>("");
   const [savingSession, setSavingSession] = useState<boolean>(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -198,19 +200,23 @@ export default function AttendanceManager({
     setError(null);
 
     if (viewMode === "daily") {
-      const [res, sessionsRes] = await Promise.all([
+      const [res, allSessionsRes] = await Promise.all([
         fetchDailyAttendance({
           date,
           age_category: teamFilter !== "all" ? teamFilter : undefined,
           session_id: activeSessionId,
         }),
-        fetchTrainingSessions({ date }),
+        fetchTrainingSessions(),
       ]);
       setLoading(false);
 
+      const visibleAllSessions = allSessionsRes.ok ? allSessionsRes.data : [];
+      setAllSessions(visibleAllSessions);
+
+      const dateMatchedFromAll = visibleAllSessions.filter((s) => s.session_date === date);
       const mergedSessions =
-        sessionsRes.ok && sessionsRes.data.length > 0
-          ? sessionsRes.data
+        dateMatchedFromAll.length > 0
+          ? dateMatchedFromAll
           : res.ok && res.data
           ? res.data.sessions
           : [];
@@ -234,11 +240,15 @@ export default function AttendanceManager({
       }
     } else {
       const month = viewMode === "history-month" ? date.slice(0, 7) : undefined;
-      const res = await fetchAllAttendanceHistory({
-        age_category: teamFilter !== "all" ? teamFilter : undefined,
-        month,
-      });
+      const [res, allSessionsRes] = await Promise.all([
+        fetchAllAttendanceHistory({
+          age_category: teamFilter !== "all" ? teamFilter : undefined,
+          month,
+        }),
+        fetchTrainingSessions(),
+      ]);
       setLoading(false);
+      if (allSessionsRes.ok) setAllSessions(allSessionsRes.data);
       if (res.ok && res.data) {
         setAllHistory(res.data);
       } else {
@@ -261,7 +271,7 @@ export default function AttendanceManager({
     setSessStartTime("16:00");
     setSessEndTime("18:00");
     setSessLocation("ALAB Football Field");
-    setSessCategory(teamFilter !== "all" ? teamFilter : "all");
+    setSessCategories(teamFilter !== "all" ? [teamFilter] : []);
     setSessRemarks("");
     setSessionError(null);
     setSessionModalOpen(true);
@@ -274,10 +284,22 @@ export default function AttendanceManager({
     setSessStartTime(session.start_time || "16:00");
     setSessEndTime(session.end_time || "18:00");
     setSessLocation(session.location || "");
-    setSessCategory(session.age_category || "all");
+    setSessCategories(
+      session.age_categories.length > 0
+        ? session.age_categories
+        : session.age_category
+        ? session.age_category.split(",").map((s) => s.trim()).filter(Boolean)
+        : []
+    );
     setSessRemarks(session.remarks || "");
     setSessionError(null);
     setSessionModalOpen(true);
+  }
+
+  function toggleSessionCategory(div: string) {
+    setSessCategories((prev) =>
+      prev.includes(div) ? prev.filter((item) => item !== div) : [...prev, div]
+    );
   }
 
   async function handleSaveSession(e: React.FormEvent) {
@@ -297,7 +319,8 @@ export default function AttendanceManager({
       start_time: sessStartTime.trim() || undefined,
       end_time: sessEndTime.trim() || undefined,
       location: sessLocation.trim() || undefined,
-      age_category: sessCategory === "all" ? "" : sessCategory,
+      age_categories: sessCategories,
+      age_category: sessCategories.join(", "),
       remarks: sessRemarks.trim() || undefined,
     };
 
@@ -311,6 +334,8 @@ export default function AttendanceManager({
       const createdId = Number(
         (res.data?.session as Record<string, unknown> | undefined)?.session_id ??
           (res.data?.session as Record<string, unknown> | undefined)?.id ??
+          (res.data?.data as Record<string, unknown> | undefined)?.session_id ??
+          (res.data?.data as Record<string, unknown> | undefined)?.id ??
           res.data?.session_id ??
           res.data?.id ??
           0
@@ -786,14 +811,38 @@ export default function AttendanceManager({
         </div>
       )}
 
-      {viewMode === "daily" && daySessions.length > 0 && (
+      {allSessions.length > 0 && (
         <div className="dash-card rounded-2xl p-3.5 sm:p-4">
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <CalendarIcon className="h-4 w-4 text-sky-400" />
               <h3 className="text-xs font-bold uppercase tracking-wider text-sky-200">
-                Scheduled Training Session{daySessions.length > 1 ? "s" : ""} ({daySessions.length})
+                Scheduled Training Sessions ({allSessions.length})
               </h3>
+              <div className="inline-flex rounded-lg border border-blue-400/25 bg-[#040f30] p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setSessionListTab("all")}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    sessionListTab === "all"
+                      ? "bg-blue-600 text-white"
+                      : "text-blue-200/75 hover:text-white"
+                  }`}
+                >
+                  All ({allSessions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSessionListTab("selected-date")}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    sessionListTab === "selected-date"
+                      ? "bg-blue-600 text-white"
+                      : "text-blue-200/75 hover:text-white"
+                  }`}
+                >
+                  {formatLongDate(date)} ({daySessions.length})
+                </button>
+              </div>
             </div>
             {canRecord && (
               <button
@@ -802,86 +851,113 @@ export default function AttendanceManager({
                 className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
               >
                 <PlusIcon className="h-3.5 w-3.5" />
-                Add Another Session
+                Add Session
               </button>
             )}
           </div>
 
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {daySessions.map((sess) => {
-              const isSelected = activeSessionId === sess.id;
-              const timeRange = formatClockRange(sess.start_time, sess.end_time);
-              return (
-                <div
-                  key={sess.id}
-                  className={`flex items-start justify-between gap-2 rounded-xl border p-3 transition ${
-                    isSelected
-                      ? "border-sky-400/75 bg-gradient-to-r from-blue-600/30 via-sky-500/15 to-[#06184c]/90 shadow-[0_0_16px_rgba(56,189,248,0.28)]"
-                      : "border-blue-400/20 bg-[#040f30]/80 hover:border-sky-400/45"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveSessionId(sess.id)}
-                    className="min-w-0 flex-1 text-left"
+          {(sessionListTab === "all" ? allSessions : daySessions).length === 0 ? (
+            <p className="rounded-xl border border-blue-400/15 bg-[#040f30]/60 px-3.5 py-3 text-xs text-blue-200/75">
+              No training session scheduled on {formatLongDate(date)}. Switch to &ldquo;All&rdquo; to
+              view other scheduled training dates.
+            </p>
+          ) : (
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {(sessionListTab === "all" ? allSessions : daySessions).map((sess) => {
+                const isSelected = activeSessionId === sess.id && date === sess.session_date;
+                const timeRange = formatClockRange(sess.start_time, sess.end_time);
+                const badges =
+                  sess.age_categories.length > 0
+                    ? sess.age_categories
+                    : sess.age_category
+                    ? [sess.age_category]
+                    : ["All Divisions"];
+                return (
+                  <div
+                    key={sess.id}
+                    className={`flex items-start justify-between gap-2 rounded-xl border p-3 transition ${
+                      isSelected
+                        ? "border-sky-400/75 bg-gradient-to-r from-blue-600/30 via-sky-500/15 to-[#06184c]/90 shadow-[0_0_16px_rgba(56,189,248,0.28)]"
+                        : "border-blue-400/20 bg-[#040f30]/80 hover:border-sky-400/45"
+                    }`}
                   >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-xs font-extrabold text-white">
-                        {sess.title}
-                      </span>
-                      {sess.age_category && (
-                        <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
-                          {sess.age_category}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDate(sess.session_date);
+                        setDraftDate(sess.session_date);
+                        setViewMode("daily");
+                        setDraftViewMode("daily");
+                        setActiveSessionId(sess.id);
+                      }}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-xs font-extrabold text-white">
+                          {sess.title}
                         </span>
-                      )}
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-blue-200/80">
-                      {timeRange && (
-                        <span className="inline-flex items-center gap-1">
-                          <ClockIcon className="h-3 w-3 text-sky-400" />
-                          {timeRange}
+                        {badges.map((cat) => (
+                          <span
+                            key={`${sess.id}-${cat}`}
+                            className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-bold text-sky-200"
+                          >
+                            {cat}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-blue-200/80">
+                        <span className="inline-flex items-center gap-1 font-semibold text-sky-300">
+                          <CalendarIcon className="h-3 w-3" />
+                          {formatLongDate(sess.session_date)}
+                          {sess.day_name ? ` (${sess.day_name.slice(0, 3)})` : ""}
                         </span>
+                        {timeRange && (
+                          <span className="inline-flex items-center gap-1">
+                            <ClockIcon className="h-3 w-3 text-sky-400" />
+                            {timeRange}
+                          </span>
+                        )}
+                        {sess.location && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPinIcon className="h-3 w-3 text-sky-400" />
+                            {sess.location}
+                          </span>
+                        )}
+                      </div>
+                      {sess.remarks && (
+                        <p className="mt-1 truncate text-[10px] italic text-blue-300/70">
+                          {sess.remarks}
+                        </p>
                       )}
-                      {sess.location && (
-                        <span className="inline-flex items-center gap-1">
-                          <MapPinIcon className="h-3 w-3 text-sky-400" />
-                          {sess.location}
-                        </span>
-                      )}
-                    </div>
-                    {sess.remarks && (
-                      <p className="mt-1 truncate text-[10px] italic text-blue-300/70">
-                        {sess.remarks}
-                      </p>
-                    )}
-                  </button>
+                    </button>
 
-                  {canRecord && (
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => openEditSessionModal(sess)}
-                        title="Edit training session"
-                        aria-label="Edit training session"
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-[#06184a] text-blue-200 transition hover:border-sky-400 hover:text-white"
-                      >
-                        <EditIcon className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeletingSession(sess)}
-                        title="Delete training session"
-                        aria-label="Delete training session"
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/25 hover:text-white"
-                      >
-                        <TrashIcon className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                    {canRecord && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditSessionModal(sess)}
+                          title="Edit training session"
+                          aria-label="Edit training session"
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-[#06184a] text-blue-200 transition hover:border-sky-400 hover:text-white"
+                        >
+                          <EditIcon className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingSession(sess)}
+                          title="Delete training session"
+                          aria-label="Delete training session"
+                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/25 hover:text-white"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1766,36 +1842,63 @@ export default function AttendanceManager({
                 />
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-200">
-                    <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
-                    Training Date
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-200">
+                  <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
+                  Training Date
+                </label>
+                <CustomDatePicker
+                  ariaLabel="Training session date"
+                  size="sm"
+                  value={sessDate}
+                  onChange={setSessDate}
+                  clearFallback={today}
+                />
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-blue-200">
+                    Age Categories (Select one or multiple, e.g. U-8 to U-12)
                   </label>
-                  <CustomDatePicker
-                    ariaLabel="Training session date"
-                    size="sm"
-                    value={sessDate}
-                    onChange={setSessDate}
-                    clearFallback={today}
-                  />
+                  <span className="text-[10px] font-bold text-sky-300">
+                    {sessCategories.length === 0 ? "All Divisions" : sessCategories.join(", ")}
+                  </span>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Age Category
-                  </label>
-                  <CustomSelect
-                    ariaLabel="Session age category"
-                    size="sm"
-                    value={sessCategory}
-                    onChange={setSessCategory}
-                    className="w-full"
-                    options={[
-                      { value: "all", label: "All Divisions" },
-                      ...divisionOptions.map((div) => ({ value: div, label: div })),
-                    ]}
-                  />
+                <div className="flex flex-wrap gap-1.5 rounded-xl border border-blue-400/25 bg-[#040f30] p-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSessCategories([])}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                      sessCategories.length === 0
+                        ? "border-sky-400 bg-sky-500 text-slate-950 shadow-[0_0_10px_rgba(56,189,248,0.45)]"
+                        : "border-blue-400/25 bg-[#06184a] text-blue-200 hover:border-sky-400/50 hover:text-white"
+                    }`}
+                  >
+                    All Divisions
+                  </button>
+                  {divisionOptions.map((div) => {
+                    const active = sessCategories.includes(div);
+                    return (
+                      <button
+                        key={div}
+                        type="button"
+                        onClick={() => toggleSessionCategory(div)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                          active
+                            ? "border-sky-400 bg-blue-600 text-white shadow-[0_0_10px_rgba(37,99,235,0.5)]"
+                            : "border-blue-400/25 bg-[#06184a] text-blue-200 hover:border-sky-400/50 hover:text-white"
+                        }`}
+                      >
+                        {active ? "✓ " : ""}
+                        {div}
+                      </button>
+                    );
+                  })}
                 </div>
+                <p className="mt-1 text-[10px] text-blue-300/70">
+                  Only parents with linked players in the selected age categories will see this session.
+                </p>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

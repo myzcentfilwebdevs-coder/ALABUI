@@ -1797,16 +1797,16 @@ export default function PlayersManager({
             className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
             onClick={() => setLinkModalOpen(false)}
           />
-          <div className="dash-card relative z-10 flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-sky-400/35 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-blue-400/20 bg-gradient-to-r from-[#0a2670] via-[#081d5c] to-[#061544] px-5 py-4">
+          <div className="dash-card relative z-10 flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-sky-400/35 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-blue-400/20 bg-gradient-to-r from-[#0a2670] via-[#081d5c] to-[#061544] px-5 py-4 sm:px-6">
               <div className="flex items-center gap-3">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40 shadow-[0_0_16px_rgba(56,189,248,0.35)]">
                   <UsersIcon className="h-5 w-5" />
                 </span>
                 <div>
-                  <h3 className="text-base font-extrabold text-white">Link Player(s) to Parent</h3>
+                  <h3 className="text-base font-extrabold text-white sm:text-lg">Link Player(s) to Parent</h3>
                   <p className="text-xs text-blue-200/80">
-                    Choose a parent by name and select one or multiple children.
+                    Search and choose a parent by name, then select one or multiple children.
                   </p>
                 </div>
               </div>
@@ -1823,7 +1823,7 @@ export default function PlayersManager({
             <form
               method="post"
               onSubmit={handleSubmitLinks}
-              className="flex-1 space-y-4 overflow-y-auto p-5"
+              className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6"
             >
               {linkModalError && (
                 <div
@@ -1834,9 +1834,9 @@ export default function PlayersManager({
                 </div>
               )}
 
-              {/* Parent Name Picker (from GET /api/parents) + Relationship (Glowing CustomSelect!) */}
-              <div className="grid gap-3.5 sm:grid-cols-2">
-                <div>
+              {/* Parent Name Picker (from GET /api/parents) + Relationship (Glowing Searchable CustomSelect!) */}
+              <div className="grid gap-3.5 sm:grid-cols-12">
+                <div className="sm:col-span-8">
                   <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-blue-100">
                     <UserIcon className="h-3.5 w-3.5 text-sky-400" />
                     Parent Name
@@ -1848,10 +1848,18 @@ export default function PlayersManager({
                       onChange={setLinkParentName}
                       placeholder="Select parent..."
                       leadingIcon={<UserIcon className="h-4 w-4" />}
+                      searchable
+                      searchPlaceholder="Search parent name, @username, or email..."
+                      emptyMessage="No matching parent found"
+                      menuMinWidth={360}
                       className="w-full"
                       options={parents.map((p) => ({
                         value: p.full_name,
                         label: p.username ? `${p.full_name} (@${p.username})` : p.full_name,
+                        sublabel: p.email || undefined,
+                        keywords: [p.full_name, p.username, p.email, String(p.user_id)]
+                          .filter(Boolean)
+                          .join(" "),
                         icon: <UserIcon className="h-4 w-4" />,
                       }))}
                     />
@@ -1868,7 +1876,7 @@ export default function PlayersManager({
                   )}
                 </div>
 
-                <div>
+                <div className="sm:col-span-4">
                   <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-blue-100">
                     <ShieldIcon className="h-3.5 w-3.5 text-sky-400" />
                     Relationship

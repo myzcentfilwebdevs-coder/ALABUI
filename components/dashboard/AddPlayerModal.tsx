@@ -64,12 +64,14 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
       {
         value: "",
         label: "No parent linked (link later)",
+        keywords: "none unlinked skip later",
         icon: <UsersIcon className="h-3.5 w-3.5 text-blue-300/75" />,
       },
       ...parents.map((p) => ({
         value: String(p.user_id),
         label: p.username ? `${p.full_name} (@${p.username})` : p.full_name,
         sublabel: p.email || undefined,
+        keywords: [p.full_name, p.username, p.email, String(p.user_id)].filter(Boolean).join(" "),
         icon: <UserIcon className="h-3.5 w-3.5" />,
       })),
     ],
@@ -154,16 +156,16 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
       <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs" onClick={onClose} />
-      <div className="dash-card relative z-10 flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-sky-400/35 shadow-2xl">
-        <div className="flex shrink-0 items-center justify-between border-b border-blue-400/20 bg-gradient-to-r from-[#0a2368] to-[#07184a] px-4 py-3.5 sm:px-5 sm:py-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/25 text-sky-300 ring-1 ring-sky-400/35">
+      <div className="dash-card relative z-10 flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-sky-400/35 shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-blue-400/20 bg-gradient-to-r from-[#0a2368] to-[#07184a] px-5 py-4 sm:px-6 sm:py-4.5">
+          <div className="flex items-center gap-3.5">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/25 text-sky-300 ring-1 ring-sky-400/35">
               <JerseyIcon className="h-5 w-5" />
             </span>
             <div>
-              <h3 className="text-base font-bold text-white">Add New Player</h3>
+              <h3 className="text-lg font-bold text-white">Add New Player</h3>
               <p className="text-xs text-blue-200/75">Enroll a player into the ALAB FC roster</p>
             </div>
           </div>
@@ -181,7 +183,7 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
           method="post"
           onSubmit={handleSubmit}
           noValidate
-          className="sidebar-scroll flex-1 space-y-3.5 overflow-y-auto p-4 sm:p-5"
+          className="sidebar-scroll flex-1 space-y-4 overflow-y-auto p-5 sm:p-6"
         >
           {error && (
             <div
@@ -201,20 +203,20 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
           )}
 
           {/* Name Row: First, Middle (Optional), Last */}
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3.5 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-blue-200">First Name</label>
+              <label className="mb-1.5 block text-xs font-semibold text-blue-200">First Name</label>
               <input
                 type="text"
                 required
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="Miguel"
-                className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2.5 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-blue-200">
+              <label className="mb-1.5 block text-xs font-semibold text-blue-200">
                 Middle Name <span className="font-normal text-blue-300/60">(Opt.)</span>
               </label>
               <input
@@ -222,76 +224,76 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
                 value={middleName}
                 onChange={(e) => setMiddleName(e.target.value)}
                 placeholder="Santos"
-                className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2.5 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-blue-200">Last Name</label>
+              <label className="mb-1.5 block text-xs font-semibold text-blue-200">Last Name</label>
               <input
                 type="text"
                 required
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="Dela Cruz"
-                className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2.5 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
               />
             </div>
           </div>
 
           {/* Birthdate + Gender */}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3.5 sm:grid-cols-2">
             <div>
-              <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-200">
+              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-blue-200">
                 <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
                 Birthdate
               </label>
               <CustomDatePicker
                 ariaLabel="Player birthdate"
-                size="sm"
+                size="md"
                 value={birthdate}
                 onChange={setBirthdate}
                 placeholder="Select birthdate..."
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-blue-200">Gender</label>
+              <label className="mb-1.5 block text-xs font-semibold text-blue-200">Gender</label>
               <CustomSelect
                 ariaLabel="Gender"
                 value={gender}
                 onChange={setGender}
                 options={GENDERS.map((g) => ({ value: g, label: g }))}
-                size="sm"
+                size="md"
                 className="w-full"
               />
             </div>
           </div>
 
           {/* Age Category + Position + Jersey Number */}
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3.5 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-blue-200">Age Category</label>
+              <label className="mb-1.5 block text-xs font-semibold text-blue-200">Age Category</label>
               <CustomSelect
                 ariaLabel="Age Category"
                 value={ageCategory}
                 onChange={setAgeCategory}
                 options={AGE_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
-                size="sm"
+                size="md"
                 className="w-full"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-blue-200">Position</label>
+              <label className="mb-1.5 block text-xs font-semibold text-blue-200">Position</label>
               <CustomSelect
                 ariaLabel="Position"
                 value={position}
                 onChange={setPosition}
                 options={POSITIONS.map((pos) => ({ value: pos, label: pos }))}
-                size="sm"
+                size="md"
                 className="w-full"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-blue-200">Jersey #</label>
+              <label className="mb-1.5 block text-xs font-semibold text-blue-200">Jersey #</label>
               <input
                 type="number"
                 min={0}
@@ -300,21 +302,39 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
                 value={jerseyNumber}
                 onChange={(e) => setJerseyNumber(e.target.value)}
                 placeholder="10"
-                className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-xs font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2.5 text-sm font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
               />
             </div>
           </div>
 
           {/* Optional Parent Link Section */}
-          <div className="space-y-2.5 rounded-xl border border-sky-400/20 bg-[#030c28]/80 p-3">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-sky-200">
-              <LinkIcon className="h-3.5 w-3.5 text-sky-400" />
-              Link to Parent <span className="font-normal text-blue-300/65">(Optional)</span>
+          <div className="space-y-3 rounded-xl border border-sky-400/25 bg-[#030c28]/80 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-sky-200">
+                <LinkIcon className="h-3.5 w-3.5 text-sky-400" />
+                Link to Parent <span className="font-normal text-blue-300/65">(Optional)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                {parents.length > 0 && (
+                  <span className="rounded-full border border-sky-400/25 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-200/85">
+                    {parents.length} parent{parents.length === 1 ? "" : "s"}
+                  </span>
+                )}
+                {selectedParentId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedParentId("")}
+                    className="text-[11px] font-semibold text-sky-300 hover:text-white"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-blue-200/85">
+            <div className="grid gap-3 sm:grid-cols-12">
+              <div className="sm:col-span-8">
+                <label className="mb-1.5 block text-xs font-semibold text-blue-200/85">
                   Parent Account
                 </label>
                 <CustomSelect
@@ -322,13 +342,17 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
                   value={selectedParentId}
                   onChange={setSelectedParentId}
                   options={parentSelectOptions}
-                  size="sm"
+                  searchable
+                  searchPlaceholder="Search parent name, @username, or email..."
+                  emptyMessage="No matching parent found"
+                  menuMinWidth={360}
+                  size="md"
                   className="w-full"
                 />
               </div>
 
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-blue-200/85">
+              <div className="sm:col-span-4">
+                <label className="mb-1.5 block text-xs font-semibold text-blue-200/85">
                   Relationship
                 </label>
                 <CustomSelect
@@ -337,25 +361,25 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
                   onChange={setRelationship}
                   disabled={!selectedParentId}
                   options={relationshipOptions}
-                  size="sm"
+                  size="md"
                   className="w-full"
                 />
               </div>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-1">
+          <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-blue-400/25 bg-blue-950/60 px-4 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-900/60"
+              className="rounded-xl border border-blue-400/25 bg-blue-950/60 px-4 py-2.5 text-xs font-semibold text-blue-200 hover:bg-blue-900/60"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-5 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.55)] transition hover:from-blue-500 hover:to-sky-400 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-5 py-2.5 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.55)] transition hover:from-blue-500 hover:to-sky-400 disabled:opacity-60"
             >
               <PlusIcon className="h-4 w-4" />
               {saving ? "Adding..." : "Add Player"}
