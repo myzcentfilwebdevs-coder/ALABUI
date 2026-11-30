@@ -32,9 +32,9 @@ const DEFAULT_CENTER: [number, number] = [14.5547, 121.0244];
 function createAlabLogoVenuePin(L: typeof LType) {
   return L.icon({
     iconUrl: ALAB_MAP_PIN_DATA_URI,
-    iconSize: [52, 62],
-    iconAnchor: [26, 61],
-    tooltipAnchor: [0, -60],
+    iconSize: [34, 40],
+    iconAnchor: [17, 39],
+    tooltipAnchor: [0, -39],
     className: "alab-pin-marker",
   });
 }
