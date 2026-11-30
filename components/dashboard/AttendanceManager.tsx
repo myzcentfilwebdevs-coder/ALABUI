@@ -36,6 +36,7 @@ import {
   UsersIcon,
 } from "@/components/icons";
 import AddPlayerModal from "./AddPlayerModal";
+import CoachAttendancePanel from "./CoachAttendancePanel";
 import ConfirmModal from "./ConfirmModal";
 import PlayerAttendanceDetail, { type PlayerAttendanceSummaryItem } from "./PlayerAttendanceDetail";
 import CustomSelect from "@/components/ui/CustomSelect";
@@ -123,15 +124,21 @@ function statusPillBadge(status: AttendanceStatus): string {
 interface AttendanceManagerProps {
   canRecord: boolean;
   canAddPlayer: boolean;
+  isAdmin?: boolean;
+  roleId?: number;
   onAttendanceChanged?: () => void;
 }
 
 export default function AttendanceManager({
   canRecord,
   canAddPlayer,
+  isAdmin = false,
+  roleId,
   onAttendanceChanged,
 }: AttendanceManagerProps) {
   const today = getLocalTodayISO();
+  const canViewCoachAttendance = Boolean(isAdmin || roleId === 6);
+  const [attendanceTab, setAttendanceTab] = useState<"players" | "coaches">("players");
 
   // Applied filter state
   const [viewMode, setViewMode] = useState<ViewMode>("daily");
@@ -838,14 +845,16 @@ export default function AttendanceManager({
                   <PlusIcon className="h-4 w-4 text-sky-300" />
                   Add Training Session
                 </button>
-                <button
-                  type="button"
-                  onClick={openMarkNewModal}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
-                >
-                  <PlusIcon className="h-4 w-4" />
-                  Mark Attendance
-                </button>
+                {(!canViewCoachAttendance || attendanceTab === "players") && (
+                  <button
+                    type="button"
+                    onClick={openMarkNewModal}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
+                  >
+                    <PlusIcon className="h-4 w-4" />
+                    Mark Attendance
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -853,7 +862,7 @@ export default function AttendanceManager({
       </div>
 
       {/* ==================== WEEKDAY / SCHEDULED SESSIONS BAR ==================== */}
-      {viewMode === "daily" && !loading && daily && !isTrainingDay && (
+      {(!canViewCoachAttendance || attendanceTab === "players") && viewMode === "daily" && !loading && daily && !isTrainingDay && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-[#181533]/85 to-[#061542]/90 px-4 py-3 shadow-[0_10px_28px_-12px_rgba(245,158,11,0.35)]">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/45">
@@ -1047,10 +1056,70 @@ export default function AttendanceManager({
         </div>
       )}
 
+      {/* ==================== PLAYERS / COACHES TAB SWITCHER ==================== */}
+      {canViewCoachAttendance && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-400/25 bg-[#041033]/85 p-2 shadow-[0_10px_28px_-14px_rgba(37,99,235,0.45)]">
+          <div className="inline-flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAttendanceTab("players")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                attendanceTab === "players"
+                  ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_16px_rgba(56,189,248,0.45)]"
+                  : "text-blue-200/80 hover:bg-blue-500/15 hover:text-white"
+              }`}
+            >
+              <UsersIcon className="h-4 w-4" />
+              Players Attendance
+            </button>
+            <button
+              type="button"
+              onClick={() => setAttendanceTab("coaches")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                attendanceTab === "coaches"
+                  ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_16px_rgba(56,189,248,0.45)]"
+                  : "text-blue-200/80 hover:bg-blue-500/15 hover:text-white"
+              }`}
+            >
+              <CalendarIcon className="h-4 w-4" />
+              Coaches Attendance
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  attendanceTab === "coaches"
+                    ? "bg-white/20 text-white"
+                    : "bg-sky-500/20 text-sky-300"
+                }`}
+              >
+                {isAdmin ? "All Coaches" : "My Attendance"}
+              </span>
+            </button>
+          </div>
+          <p className="px-2 text-[11px] text-blue-200/70">
+            {attendanceTab === "coaches"
+              ? isAdmin
+                ? "Admin can record and review attendance for all coaching staff."
+                : "Record and review your own coaching attendance."
+              : "Track player attendance per training session."}
+          </p>
+        </div>
+      )}
+
       {/* ==================== 2-COLUMN WORKSPACE ==================== */}
       <div className="grid gap-5 xl:grid-cols-12">
-        {/* LEFT COLUMN (9/12): 4 KPI Cards + Attendance Table */}
+        {/* LEFT COLUMN (9/12): 4 KPI Cards + Attendance Table (or Coaches Attendance Panel) */}
         <div className="space-y-5 xl:col-span-9">
+          {canViewCoachAttendance && attendanceTab === "coaches" ? (
+            <CoachAttendancePanel
+              date={date}
+              viewMode={viewMode}
+              activeSessionId={activeSessionId}
+              isAdmin={isAdmin}
+              sessionSyncKey={`${allSessions.length}-${daySessions.map((s) => s.id).join(",")}`}
+              onAddSessionClick={() => openAddSessionModal(date)}
+              onChanged={onAttendanceChanged}
+            />
+          ) : (
+            <>
           {/* 4 KPI Cards matching mockup */}
           <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
             <KpiCard
@@ -1557,6 +1626,8 @@ export default function AttendanceManager({
               </div>
             </div>
           </div>
+            </>
+          )}
         </div>
 
         {/* RIGHT SIDEBAR COLUMN (3/12): Filter & Search + Attendance Summary Donut */}

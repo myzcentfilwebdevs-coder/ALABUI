@@ -36,6 +36,10 @@ export const DASHBOARD_ENDPOINTS = {
   attendanceHistory: `${API_BASE_URL}/api/attendance/history`,
   playerAttendance: (playerUserId: number | string) =>
     `${API_BASE_URL}/api/attendance/player/${playerUserId}`,
+  coachDailyAttendance: `${API_BASE_URL}/api/attendance/coaches/daily`,
+  coachAttendanceHistory: `${API_BASE_URL}/api/attendance/coaches/history`,
+  coachAttendanceById: (coachUserId: number | string) =>
+    `${API_BASE_URL}/api/attendance/coaches/${coachUserId}`,
   sessions: `${API_BASE_URL}/api/sessions`,
   sessionById: (sessionId: number | string) => `${API_BASE_URL}/api/sessions/${sessionId}`,
   players: `${API_BASE_URL}/api/players`,
@@ -1819,6 +1823,274 @@ export async function markBulkDailyAttendance(payload: {
       })),
     },
   });
+}
+
+export interface DailyCoachAttendanceItem {
+  coach_user_id: number;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  phone_number: string;
+  avatar_url: string;
+  status: AttendanceStatus;
+  attended: boolean;
+  check_in_time: string | null;
+  remarks: string;
+}
+
+export interface DailyCoachAttendanceResponse {
+  date: string;
+  day_name: string;
+  session_id: number | null;
+  is_training_day: boolean;
+  schedule_type: string;
+  sessions: TrainingSession[];
+  summary: {
+    total_coaches: number;
+    present: number;
+    absent: number;
+    unmarked: number;
+  };
+  coaches: DailyCoachAttendanceItem[];
+}
+
+export interface CoachAttendanceRecord {
+  coach_attendance_id: number;
+  session_id: number;
+  date: string;
+  session_title: string;
+  venue: string;
+  status: AttendanceStatus;
+  attended: boolean;
+  check_in_time: string | null;
+  remarks: string;
+}
+
+export interface CoachHistoryItem {
+  coach_user_id: number;
+  username: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  full_name: string;
+  phone_number: string;
+  attended_today: boolean;
+  today_status: AttendanceStatus;
+  summary: {
+    total: number;
+    present: number;
+    absent: number;
+    attendance_rate: number;
+  };
+  history: CoachAttendanceRecord[];
+}
+
+export interface AllCoachesHistoryResponse {
+  today: string;
+  count: number;
+  coaches: CoachHistoryItem[];
+}
+
+export async function fetchDailyCoachAttendance(params?: {
+  date?: string;
+  session_id?: number | null;
+}): Promise<ApiResult<DailyCoachAttendanceResponse | null>> {
+  const qs = new URLSearchParams();
+  if (params?.date) qs.set("date", params.date);
+  if (params?.session_id && params.session_id > 0) {
+    qs.set("session_id", String(params.session_id));
+  }
+  const query = qs.toString();
+  const url = query
+    ? `${DASHBOARD_ENDPOINTS.coachDailyAttendance}?${query}`
+    : DASHBOARD_ENDPOINTS.coachDailyAttendance;
+
+  const res = await authRequest<Record<string, unknown>>(url);
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    return { ...res, data: null };
+  }
+
+  const root =
+    res.data.data && typeof res.data.data === "object" && !Array.isArray(res.data.data)
+      ? (res.data.data as Record<string, unknown>)
+      : res.data;
+
+  const summaryRaw = (root.summary && typeof root.summary === "object" ? root.summary : {}) as Record<
+    string,
+    unknown
+  >;
+
+  const coaches: DailyCoachAttendanceItem[] = asObjectArray(root.coaches).map((c) => {
+    const status = normalizeStatus(c.status);
+    const first = String(c.first_name ?? "").trim();
+    const last = String(c.last_name ?? "").trim();
+    const username = String(c.username ?? "").trim();
+    return {
+      coach_user_id: Number(c.coach_user_id ?? c.user_id ?? c.id ?? 0),
+      username,
+      email: String(c.email ?? "").trim(),
+      first_name: first,
+      last_name: last,
+      full_name: String(c.full_name ?? "").trim() || `${first} ${last}`.trim() || username,
+      phone_number: String(c.phone_number ?? "").trim(),
+      avatar_url: String(c.avatar_url ?? "").trim(),
+      status,
+      attended: typeof c.attended === "boolean" ? c.attended : status === "Present",
+      check_in_time: typeof c.check_in_time === "string" ? c.check_in_time : null,
+      remarks: String(c.remarks ?? ""),
+    };
+  });
+
+  const embeddedSessions = asObjectArray(root.sessions)
+    .map(normalizeTrainingSession)
+    .filter((s): s is TrainingSession => s !== null);
+
+  const resolvedDateRaw = String(root.date ?? params?.date ?? getLocalTodayISO()).trim();
+  const dateMatch = /^(\d{4}-\d{2}-\d{2})/.exec(resolvedDateRaw);
+  const resolvedDate = dateMatch ? dateMatch[1] : resolvedDateRaw;
+
+  return {
+    ...res,
+    data: {
+      date: resolvedDate,
+      day_name: String(root.day_name ?? ""),
+      session_id: root.session_id ? Number(root.session_id) : embeddedSessions[0]?.id ?? null,
+      is_training_day: Boolean(root.is_training_day),
+      schedule_type: String(root.schedule_type ?? "Regular Training"),
+      sessions: embeddedSessions,
+      summary: {
+        total_coaches: Number(summaryRaw.total_coaches ?? coaches.length) || 0,
+        present: Number(summaryRaw.present ?? 0) || 0,
+        absent: Number(summaryRaw.absent ?? 0) || 0,
+        unmarked: Number(summaryRaw.unmarked ?? 0) || 0,
+      },
+      coaches,
+    },
+  };
+}
+
+export async function markSingleCoachAttendance(payload: {
+  date?: string;
+  session_id?: number | null;
+  coach_user_id: number;
+  status: Exclude<AttendanceStatus, "">;
+  remarks?: string;
+}) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.coachDailyAttendance, {
+    method: "POST",
+    body: {
+      ...(payload.date ? { date: payload.date } : {}),
+      ...(payload.session_id && payload.session_id > 0 ? { session_id: payload.session_id } : {}),
+      coach_user_id: payload.coach_user_id,
+      status: payload.status,
+      remarks: payload.remarks ?? "",
+    },
+  });
+}
+
+export async function markBulkCoachAttendance(payload: {
+  date?: string;
+  session_id?: number | null;
+  records: Array<{
+    coach_user_id: number;
+    status: Exclude<AttendanceStatus, "">;
+    remarks?: string;
+  }>;
+}) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.coachDailyAttendance, {
+    method: "POST",
+    body: {
+      ...(payload.date ? { date: payload.date } : {}),
+      ...(payload.session_id && payload.session_id > 0 ? { session_id: payload.session_id } : {}),
+      records: payload.records.map((r) => ({
+        coach_user_id: r.coach_user_id,
+        status: r.status,
+        remarks: r.remarks ?? "",
+      })),
+    },
+  });
+}
+
+export async function fetchAllCoachesAttendanceHistory(params?: {
+  month?: string;
+  from?: string;
+  to?: string;
+}): Promise<ApiResult<AllCoachesHistoryResponse | null>> {
+  const qs = new URLSearchParams();
+  if (params?.month) {
+    qs.set("month", params.month);
+  } else {
+    if (params?.from) qs.set("from", params.from);
+    if (params?.to) qs.set("to", params.to);
+  }
+  const query = qs.toString();
+  const url = query
+    ? `${DASHBOARD_ENDPOINTS.coachAttendanceHistory}?${query}`
+    : DASHBOARD_ENDPOINTS.coachAttendanceHistory;
+
+  const res = await authRequest<Record<string, unknown>>(url);
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    return { ...res, data: null };
+  }
+
+  const root =
+    res.data.data && typeof res.data.data === "object" && !Array.isArray(res.data.data)
+      ? (res.data.data as Record<string, unknown>)
+      : res.data;
+
+  const coaches: CoachHistoryItem[] = asObjectArray(root.coaches).map((c) => {
+    const sum = (c.summary && typeof c.summary === "object" ? c.summary : {}) as Record<
+      string,
+      unknown
+    >;
+    const first = String(c.first_name ?? "").trim();
+    const last = String(c.last_name ?? "").trim();
+    const username = String(c.username ?? "").trim();
+    const history: CoachAttendanceRecord[] = asObjectArray(c.history).map((r, idx) => {
+      const status = normalizeStatus(r.status);
+      return {
+        coach_attendance_id: Number(r.coach_attendance_id ?? r.id ?? idx + 1),
+        session_id: Number(r.session_id ?? 0),
+        date: normalizeRecordDate(r.date ?? r.session_date),
+        session_title: String(r.session_title ?? "Training Session"),
+        venue: String(r.venue ?? ""),
+        status,
+        attended: typeof r.attended === "boolean" ? r.attended : status === "Present",
+        check_in_time: typeof r.check_in_time === "string" ? r.check_in_time : null,
+        remarks: String(r.remarks ?? ""),
+      };
+    });
+
+    return {
+      coach_user_id: Number(c.coach_user_id ?? c.user_id ?? 0),
+      username,
+      email: String(c.email ?? "").trim(),
+      first_name: first,
+      last_name: last,
+      full_name: String(c.full_name ?? "").trim() || `${first} ${last}`.trim() || username,
+      phone_number: String(c.phone_number ?? "").trim(),
+      attended_today: Boolean(c.attended_today),
+      today_status: normalizeStatus(c.today_status),
+      summary: {
+        total: Number(sum.total ?? history.length) || 0,
+        present: Number(sum.present ?? 0) || 0,
+        absent: Number(sum.absent ?? 0) || 0,
+        attendance_rate: Number(sum.attendance_rate ?? 0) || 0,
+      },
+      history,
+    };
+  });
+
+  return {
+    ...res,
+    data: {
+      today: String(root.today ?? getLocalTodayISO()),
+      count: Number(root.count ?? coaches.length) || coaches.length,
+      coaches,
+    },
+  };
 }
 
 function normalizeRecordDate(rawVal: unknown): string {

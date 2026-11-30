@@ -1130,6 +1130,8 @@ export default function DashboardClient() {
               />
             ) : groupCategory(activeGroup.parent.name) === "attendance" ? (
               <AttendanceManager
+                isAdmin={isAdmin}
+                roleId={data.role_id}
                 canRecord={
                   isAdmin ||
                   data.role_id === 6 ||
