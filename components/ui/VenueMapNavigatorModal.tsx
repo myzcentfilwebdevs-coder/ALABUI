@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import "leaflet/dist/leaflet.css";
@@ -10,7 +10,6 @@ import {
   ChevronDownIcon,
   CloseIcon,
   MapPinIcon,
-  SearchIcon,
 } from "@/components/icons";
 import {
   fetchDrivingRoute,
@@ -19,7 +18,6 @@ import {
   parseVenueLocation,
   searchMapPlaces,
   type DrivingRouteResult,
-  type MapSearchPlace,
 } from "@/lib/venueLocation";
 
 interface VenueMapNavigatorModalProps {
@@ -69,10 +67,10 @@ function createUserGpsIcon(L: typeof LType) {
 }
 
 /**
- * Fullscreen Built-In ALAB FC In-App Navigation Map (Phone, Tablet & Desktop).
+ * Pure 100% Fullscreen ALAB FC Map (Phone, Tablet & Desktop).
+ * - Map fills 100% of the screen edge-to-edge with minimal floating glass controls.
  * - Uses the ALAB FC shield logo as the venue pin marker.
- * - Auto-points straight to the exact venue pin set by Admin.
- * - Automatically detects Parent's live GPS & draws the driving route + ETA + Turn-by-Turn directions.
+ * - Auto-points straight to the exact venue pin and automatically draws the route from live GPS.
  */
 export default function VenueMapNavigatorModal({
   open,
@@ -116,23 +114,15 @@ function VenueMapNavigatorFullscreen({
   );
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [route, setRoute] = useState<DrivingRouteResult | null>(null);
-  const [routingBusy, setRoutingBusy] = useState(false);
-  const [gpsStatus, setGpsStatus] = useState<string>("Locating venue...");
   const [liveTracking, setLiveTracking] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
-  const [showOriginBar, setShowOriginBar] = useState(false);
   const [mapStyle, setMapStyle] = useState<"street" | "satellite">("street");
-
-  const [originQuery, setOriginQuery] = useState("");
-  const [originResults, setOriginResults] = useState<MapSearchPlace[]>([]);
-  const [searchingOrigin, setSearchingOrigin] = useState(false);
 
   const destCoordsRef = useRef(destCoords);
   useEffect(() => {
     destCoordsRef.current = destCoords;
   }, [destCoords]);
 
-  // Lock background page scroll + handle Escape key while fullscreen map is open
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -204,7 +194,7 @@ function VenueMapNavigatorFullscreen({
 
       if (fitToRoute) {
         const bounds = L.latLngBounds(points);
-        map.fitBounds(bounds, { padding: [52, 52], maxZoom: 16 });
+        map.fitBounds(bounds, { padding: [64, 64], maxZoom: 16 });
       }
     },
     []
@@ -217,20 +207,10 @@ function VenueMapNavigatorFullscreen({
       fitToRoute = true
     ) => {
       setUserCoords(origin);
-      setRoutingBusy(true);
-      setGpsStatus("Calculating route to venue...");
       lastRoutedOriginRef.current = origin;
-
       const routeRes = await fetchDrivingRoute(origin, dest);
-      setRoutingBusy(false);
       setRoute(routeRes);
-
       drawRouteOnMap(origin, dest, routeRes, fitToRoute);
-      if (routeRes) {
-        setGpsStatus("Route ready inside ALAB Map");
-      } else {
-        setGpsStatus("Showing direct path to venue pin");
-      }
     },
     [drawRouteOnMap]
   );
@@ -249,9 +229,11 @@ function VenueMapNavigatorFullscreen({
       const map = L.map(mapContainerRef.current, {
         center: target ? [target.lat, target.lng] : DEFAULT_CENTER,
         zoom: target ? 17 : 12,
-        zoomControl: true,
+        zoomControl: false,
         attributionControl: false,
       });
+
+      L.control.zoom({ position: "bottomright" }).addTo(map);
 
       const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
@@ -283,7 +265,6 @@ function VenueMapNavigatorFullscreen({
       }, 120);
 
       if (!target && displayName && displayName.toLowerCase() !== "tba") {
-        setGpsStatus(`Finding "${displayName}" on map...`);
         const matches = await searchMapPlaces(displayName);
         if (!cancelled && matches.length > 0) {
           target = { lat: matches[0].lat, lng: matches[0].lng };
@@ -307,7 +288,6 @@ function VenueMapNavigatorFullscreen({
           .addTo(map);
 
         map.setView([target.lat, target.lng], 17);
-        setGpsStatus("Pointed to venue — checking GPS for automatic route...");
 
         if (typeof navigator !== "undefined" && navigator.geolocation) {
           navigator.geolocation.getCurrentPosition(
@@ -320,19 +300,11 @@ function VenueMapNavigatorFullscreen({
               );
             },
             () => {
-              if (!cancelled) {
-                setShowOriginBar(true);
-                setGpsStatus("Pointed directly to venue! Enable GPS or enter a starting point.");
-              }
+              // Keep map cleanly focused on the exact ALAB venue pin
             },
             { enableHighAccuracy: true, timeout: 8000 }
           );
-        } else {
-          setShowOriginBar(true);
-          setGpsStatus("Pointed directly to venue pin.");
         }
-      } else {
-        setGpsStatus("Venue has no exact pin yet. Ask an admin to pin it on the map.");
       }
     }
 
@@ -384,30 +356,21 @@ function VenueMapNavigatorFullscreen({
         watchIdRef.current = null;
       }
       setLiveTracking(false);
-      setGpsStatus("Live GPS follow paused.");
       return;
     }
 
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsStatus("GPS tracking is not supported on this device.");
-      return;
-    }
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
 
     setLiveTracking(true);
-    setGpsStatus("Live GPS active — following your movement...");
-
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         const current = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         setUserCoords(current);
         const dest = destCoordsRef.current;
         const map = mapRef.current;
-        if (map) {
-          map.panTo([current.lat, current.lng], { animate: true });
-        }
-        if (userMarkerRef.current) {
-          userMarkerRef.current.setLatLng([current.lat, current.lng]);
-        }
+        if (map) map.panTo([current.lat, current.lng], { animate: true });
+        if (userMarkerRef.current) userMarkerRef.current.setLatLng([current.lat, current.lng]);
+
         const prev = lastRoutedOriginRef.current;
         const movedEnough =
           !prev ||
@@ -419,34 +382,9 @@ function VenueMapNavigatorFullscreen({
       },
       () => {
         setLiveTracking(false);
-        setShowOriginBar(true);
-        setGpsStatus("Unable to read live GPS. Turn on Location Services or enter starting point.");
       },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 12000 }
     );
-  }
-
-  async function handleSearchOrigin(e: FormEvent) {
-    e.preventDefault();
-    const q = originQuery.trim();
-    if (!q) return;
-    setSearchingOrigin(true);
-    const matches = await searchMapPlaces(q);
-    setSearchingOrigin(false);
-    setOriginResults(matches);
-    if (matches.length === 0) {
-      setGpsStatus(`Could not find "${q}". Try a nearby city or landmark.`);
-    }
-  }
-
-  function handlePickOrigin(place: MapSearchPlace) {
-    setOriginQuery(place.label);
-    setOriginResults([]);
-    setShowOriginBar(false);
-    const dest = destCoordsRef.current;
-    if (dest) {
-      void calculateAndRenderRoute({ lat: place.lat, lng: place.lng }, dest, true);
-    }
   }
 
   function handleCenterOnVenue() {
@@ -462,14 +400,14 @@ function VenueMapNavigatorFullscreen({
     const L = leafletRef.current;
     if (!map || !L) return;
     if (route && route.coordinates.length > 1) {
-      map.fitBounds(L.latLngBounds(route.coordinates), { padding: [52, 52], maxZoom: 16 });
+      map.fitBounds(L.latLngBounds(route.coordinates), { padding: [64, 64], maxZoom: 16 });
     } else if (userCoords && destCoords) {
       map.fitBounds(
         L.latLngBounds([
           [userCoords.lat, userCoords.lng],
           [destCoords.lat, destCoords.lng],
         ]),
-        { padding: [52, 52], maxZoom: 16 }
+        { padding: [64, 64], maxZoom: 16 }
       );
     } else if (destCoords) {
       map.flyTo([destCoords.lat, destCoords.lng], 17, { duration: 0.6 });
@@ -484,273 +422,157 @@ function VenueMapNavigatorFullscreen({
     }
   }
 
-  const nextStep = route?.steps.find((s) => s.distanceMeters > 0) ?? route?.steps[0] ?? null;
-
   return (
-    <div className="fixed inset-0 z-[85] flex h-dvh w-screen flex-col overflow-hidden bg-[#041034] pt-[env(safe-area-inset-top)] text-white">
-      {/* Compact Fullscreen Header Bar */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-blue-400/25 bg-gradient-to-r from-[#0a2670] via-[#081d5c] to-[#061544] px-3 py-2.5 sm:px-5 sm:py-3">
-        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-400/45 bg-[#041038] p-1 shadow-[0_0_14px_rgba(56,189,248,0.4)]">
-            <Image src={alabIcon} alt="ALAB FC" className="h-full w-full object-contain" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <h3 className="truncate text-sm font-extrabold text-white sm:text-base">
-                {displayName}
-              </h3>
-              {destCoords && (
-                <span className="shrink-0 rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                  Exact Pin
-                </span>
-              )}
-            </div>
-            <p className="truncate text-[11px] text-blue-200/80">{gpsStatus}</p>
-          </div>
-        </div>
+    <div className="fixed inset-0 z-[85] h-dvh w-screen overflow-hidden bg-[#0b1938]">
+      {/* 100% PURE FULLSCREEN MAP CANVAS */}
+      <div ref={mapContainerRef} className="h-full w-full" />
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onClick={() => setShowOriginBar((v) => !v)}
-            title="Set or change starting point"
-            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition sm:px-3 ${
-              showOriginBar
-                ? "border-sky-300 bg-sky-500/25 text-white"
-                : "border-blue-400/30 bg-[#051238]/90 text-sky-200 hover:border-sky-400 hover:text-white"
-            }`}
-          >
-            <SearchIcon className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Start Point</span>
-          </button>
+      {/* Top Floating Overlay: Compact Venue Pill (Left) + Street/Satellite & Close (Right) */}
+      <div className="pointer-events-none absolute inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[450] flex items-start justify-between gap-2 sm:inset-x-4">
+        {/* Compact ALAB Venue Pill */}
+        <button
+          type="button"
+          onClick={handleCenterOnVenue}
+          className="pointer-events-auto flex max-w-[62vw] items-center gap-2 rounded-2xl border border-sky-400/50 bg-[#041034]/88 px-2.5 py-1.5 text-left shadow-xl backdrop-blur-md transition hover:border-sky-300 sm:max-w-sm sm:px-3 sm:py-2"
+        >
+          <Image src={alabIcon} alt="ALAB FC" className="h-6 w-6 shrink-0 object-contain sm:h-7 sm:w-7" />
+          <div className="min-w-0 leading-tight">
+            <p className="truncate text-xs font-extrabold text-white sm:text-sm">{displayName}</p>
+            {route && (
+              <p className="truncate text-[10.5px] font-bold text-emerald-300">
+                {formatRouteDuration(route.durationSeconds)} • {formatRouteDistance(route.distanceMeters)}
+              </p>
+            )}
+          </div>
+        </button>
+
+        {/* Street / Satellite + Close Button */}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+          <div className="inline-flex rounded-xl border border-sky-400/45 bg-[#041034]/90 p-0.5 text-[11px] font-bold shadow-xl backdrop-blur-md sm:p-1">
+            <button
+              type="button"
+              onClick={() => setMapStyle("street")}
+              className={`rounded-lg px-2 py-1 transition sm:px-2.5 ${
+                mapStyle === "street"
+                  ? "bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.5)]"
+                  : "text-blue-200 hover:text-white"
+              }`}
+            >
+              Street
+            </button>
+            <button
+              type="button"
+              onClick={() => setMapStyle("satellite")}
+              className={`rounded-lg px-2 py-1 transition sm:px-2.5 ${
+                mapStyle === "satellite"
+                  ? "bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.5)]"
+                  : "text-blue-200 hover:text-white"
+              }`}
+            >
+              Satellite
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close fullscreen map"
-            className="inline-flex items-center gap-1 rounded-xl border border-blue-400/30 bg-blue-950/75 px-2.5 py-1.5 text-xs font-bold text-blue-100 transition hover:border-sky-400 hover:bg-blue-900 hover:text-white sm:px-3.5"
+            aria-label="Close map"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-400/45 bg-[#041034]/90 text-white shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80"
           >
             <CloseIcon className="h-4 w-4" />
-            <span className="hidden sm:inline">Close</span>
           </button>
         </div>
       </div>
 
-      {/* Live Route Summary & Next Turn HUD (Compact for Phone & Tablet) */}
-      {route && (
-        <div className="shrink-0 border-b border-sky-400/25 bg-gradient-to-r from-[#061d58] via-[#072368] to-[#05184a] px-3 py-2 sm:px-5 sm:py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-              <div className="shrink-0 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-center sm:px-3 sm:py-1.5">
-                <p className="text-sm font-extrabold leading-none text-emerald-300 sm:text-base">
-                  {formatRouteDuration(route.durationSeconds)}
-                </p>
-                <p className="mt-0.5 text-[10px] font-semibold text-emerald-100/80">
-                  {formatRouteDistance(route.distanceMeters)}
-                </p>
-              </div>
-
-              {nextStep && (
-                <div className="min-w-0 flex-1">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-sky-300 sm:text-[10px]">
-                    Next Direction
-                  </p>
-                  <p className="truncate text-xs font-bold text-white sm:text-sm">
-                    {nextStep.instruction}
-                    {nextStep.distanceMeters > 0
-                      ? ` (${formatRouteDistance(nextStep.distanceMeters)})`
-                      : ""}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={handleToggleLiveTracking}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold transition sm:px-3.5 sm:py-2 sm:text-xs ${
-                  liveTracking
-                    ? "border border-emerald-400/60 bg-emerald-500 text-slate-950 shadow-[0_0_18px_rgba(16,185,129,0.55)]"
-                    : "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_16px_rgba(56,189,248,0.5)] hover:from-blue-500 hover:to-sky-400"
-                }`}
-              >
-                <MapPinIcon className="h-3.5 w-3.5" />
-                {liveTracking ? "GPS On" : "Live GPS"}
-              </button>
-
-              {route.steps.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowSteps((s) => !s)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-sky-400/35 bg-[#041034] px-2.5 py-1.5 text-[11px] font-bold text-sky-200 transition hover:border-sky-300 hover:text-white sm:px-3 sm:py-2 sm:text-xs"
-                >
-                  Steps ({route.steps.length})
-                  <ChevronDownIcon
-                    className={`h-3.5 w-3.5 transition-transform ${showSteps ? "rotate-180" : ""}`}
-                  />
-                </button>
-              )}
-            </div>
+      {/* Floating Turn-by-Turn Steps Sheet (Only when user taps Steps) */}
+      {showSteps && route && route.steps.length > 0 && (
+        <div className="pointer-events-auto absolute inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-[460] flex max-h-[45dvh] flex-col overflow-hidden rounded-2xl border border-sky-400/50 bg-[#041034]/95 shadow-2xl backdrop-blur-xl sm:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:left-4 sm:right-auto sm:w-80">
+          <div className="flex shrink-0 items-center justify-between border-b border-blue-400/20 px-3.5 py-2.5">
+            <p className="text-xs font-extrabold text-sky-200">
+              Directions ({route.steps.length})
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowSteps(false)}
+              aria-label="Hide directions"
+              className="rounded-lg p-1 text-blue-200 hover:bg-white/10 hover:text-white"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
           </div>
-        </div>
-      )}
-
-      {/* Collapsible Starting Point Search Bar */}
-      {(showOriginBar || !route) && (
-        <div className="relative z-[450] shrink-0 border-b border-blue-400/20 bg-[#041034]/98 px-3 py-2 sm:px-5 sm:py-2.5">
-          <form onSubmit={handleSearchOrigin} className="flex flex-wrap items-center gap-2">
-            <div className="relative w-full sm:min-w-[220px] sm:flex-1">
-              <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-sky-300/80" />
-              <input
-                type="text"
-                value={originQuery}
-                onChange={(e) => setOriginQuery(e.target.value)}
-                placeholder="Enter starting point (e.g. Alabang, Bacoor, Taguig)..."
-                className="w-full rounded-xl border border-blue-400/30 bg-[#030b26] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-blue-300/50 focus:border-sky-400 focus:outline-none sm:py-2"
-              />
-            </div>
-            <div className="flex w-full items-center gap-2 sm:w-auto">
+          <div className="sidebar-scroll flex-1 space-y-1 overflow-y-auto p-2">
+            {route.steps.map((st, idx) => (
               <button
-                type="submit"
-                disabled={searchingOrigin || !originQuery.trim() || !destCoords}
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-sky-400/40 bg-blue-600/80 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-blue-500 disabled:opacity-45 sm:flex-none sm:py-2"
-              >
-                {searchingOrigin ? "Finding..." : "Get Route"}
-              </button>
-              <button
+                key={`${idx}-${st.instruction}`}
                 type="button"
-                onClick={handleToggleLiveTracking}
-                disabled={routingBusy || !destCoords}
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-3 py-1.5 text-xs font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.4)] transition hover:from-blue-500 hover:to-sky-400 disabled:opacity-45 sm:flex-none sm:py-2"
+                onClick={() => handleFocusStep(st.location)}
+                className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-blue-600/30"
               >
-                <MapPinIcon className="h-3.5 w-3.5" />
-                {routingBusy ? "Routing..." : "Use My GPS"}
-              </button>
-            </div>
-          </form>
-
-          {originResults.length > 0 && (
-            <div className="sidebar-scroll absolute inset-x-3 top-full z-[500] mt-1 max-h-52 space-y-1 overflow-y-auto rounded-xl border border-sky-400/45 bg-[#030c29]/98 p-1.5 shadow-2xl backdrop-blur-xl sm:inset-x-5">
-              {originResults.map((place) => (
-                <button
-                  key={place.id}
-                  type="button"
-                  onClick={() => handlePickOrigin(place)}
-                  className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition hover:bg-blue-600/30"
-                >
-                  <MapPinIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-white">{place.label}</p>
-                    <p className="truncate text-[10px] text-blue-200/70">{place.address}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* FULLSCREEN EDGE-TO-EDGE MAP CANVAS */}
-      <div className="relative min-h-0 w-full flex-1 bg-[#0b1938]">
-        <div ref={mapContainerRef} className="h-full w-full" />
-
-        {/* Floating Street / Satellite Switcher */}
-        <div className="pointer-events-auto absolute right-3 top-3 z-[400] inline-flex rounded-xl border border-sky-400/45 bg-[#041034]/92 p-1 text-[11px] font-bold shadow-lg backdrop-blur-md">
-          <button
-            type="button"
-            onClick={() => setMapStyle("street")}
-            className={`rounded-lg px-2.5 py-1 transition ${
-              mapStyle === "street"
-                ? "bg-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]"
-                : "text-blue-200 hover:text-white"
-            }`}
-          >
-            Street
-          </button>
-          <button
-            type="button"
-            onClick={() => setMapStyle("satellite")}
-            className={`rounded-lg px-2.5 py-1 transition ${
-              mapStyle === "satellite"
-                ? "bg-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]"
-                : "text-blue-200 hover:text-white"
-            }`}
-          >
-            Satellite
-          </button>
-        </div>
-
-        {/* Floating Turn-by-Turn Steps Overlay (Bottom sheet on Phone, Side card on Tablet/Desktop) */}
-        {showSteps && route && route.steps.length > 0 && (
-          <div className="pointer-events-auto absolute inset-x-3 bottom-16 z-[420] flex max-h-[46%] flex-col overflow-hidden rounded-2xl border border-sky-400/50 bg-[#041034]/95 shadow-2xl backdrop-blur-xl sm:bottom-auto sm:left-auto sm:right-3 sm:top-14 sm:max-h-[calc(100%-5.5rem)] sm:w-80">
-            <div className="flex shrink-0 items-center justify-between border-b border-blue-400/20 px-3.5 py-2.5">
-              <p className="text-xs font-extrabold text-sky-200">
-                Turn-by-Turn Directions ({route.steps.length})
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowSteps(false)}
-                aria-label="Hide directions"
-                className="rounded-lg p-1 text-blue-200 hover:bg-white/10 hover:text-white"
-              >
-                <CloseIcon className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="sidebar-scroll flex-1 space-y-1 overflow-y-auto p-2">
-              {route.steps.map((st, idx) => (
-                <button
-                  key={`${idx}-${st.instruction}`}
-                  type="button"
-                  onClick={() => handleFocusStep(st.location)}
-                  className="flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs transition hover:bg-blue-600/30"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-500/25 text-[10px] font-bold text-sky-300">
-                      {idx + 1}
-                    </span>
-                    <span className="truncate font-semibold text-white">{st.instruction}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-500/25 text-[10px] font-bold text-sky-300">
+                    {idx + 1}
                   </span>
-                  {st.distanceMeters > 0 && (
-                    <span className="shrink-0 font-mono text-[10.5px] font-semibold text-blue-200/80">
-                      {formatRouteDistance(st.distanceMeters)}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
+                  <span className="truncate font-semibold text-white">{st.instruction}</span>
+                </span>
+                {st.distanceMeters > 0 && (
+                  <span className="shrink-0 font-mono text-[10.5px] font-semibold text-blue-200/80">
+                    {formatRouteDistance(st.distanceMeters)}
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
+        </div>
+      )}
+
+      {/* Minimal Floating Bottom-Left Action Pills */}
+      <div className="pointer-events-none absolute bottom-[calc(0.85rem+env(safe-area-inset-bottom))] left-3 right-14 z-[450] flex flex-wrap items-center gap-1.5 sm:left-4">
+        <button
+          type="button"
+          onClick={handleToggleLiveTracking}
+          disabled={!destCoords}
+          className={`pointer-events-auto inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold shadow-xl backdrop-blur-md transition disabled:opacity-45 ${
+            liveTracking
+              ? "border border-emerald-300 bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.6)]"
+              : "border border-sky-300/60 bg-gradient-to-r from-blue-600/95 to-sky-500/95 text-white shadow-[0_0_16px_rgba(56,189,248,0.5)]"
+          }`}
+        >
+          <MapPinIcon className="h-3.5 w-3.5" />
+          {liveTracking ? "GPS On" : "Live GPS"}
+        </button>
+
+        {destCoords && (
+          <button
+            type="button"
+            onClick={handleCenterOnVenue}
+            className="pointer-events-auto rounded-xl border border-sky-400/50 bg-[#041034]/90 px-3 py-2 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80 hover:text-white"
+          >
+            Venue
+          </button>
         )}
 
-        {/* Bottom Floating Controls (Safe Area Compatible for Phones & Tablets) */}
-        <div className="pointer-events-none absolute inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-[400] flex flex-wrap items-end justify-between gap-2 sm:inset-x-4">
-          <div className="pointer-events-auto flex flex-wrap gap-1.5">
-            {destCoords && (
-              <button
-                type="button"
-                onClick={handleCenterOnVenue}
-                className="rounded-xl border border-sky-400/50 bg-[#041034]/92 px-3 py-2 text-[11px] font-bold text-sky-100 shadow-lg backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80 hover:text-white"
-              >
-                Center on Venue
-              </button>
-            )}
-            {userCoords && destCoords && (
-              <button
-                type="button"
-                onClick={handleFitFullRoute}
-                className="rounded-xl border border-sky-400/50 bg-[#041034]/92 px-3 py-2 text-[11px] font-bold text-sky-100 shadow-lg backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80 hover:text-white"
-              >
-                Show Full Route
-              </button>
-            )}
-          </div>
+        {userCoords && destCoords && (
+          <button
+            type="button"
+            onClick={handleFitFullRoute}
+            className="pointer-events-auto rounded-xl border border-sky-400/50 bg-[#041034]/90 px-3 py-2 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80 hover:text-white"
+          >
+            Route
+          </button>
+        )}
 
-          {destCoords && (
-            <div className="pointer-events-auto hidden rounded-xl border border-blue-400/35 bg-[#041034]/90 px-3 py-1.5 font-mono text-[10.5px] font-semibold text-blue-200/90 shadow-lg backdrop-blur-md sm:block">
-              {destCoords.lat.toFixed(6)}, {destCoords.lng.toFixed(6)}
-            </div>
-          )}
-        </div>
+        {route && route.steps.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowSteps((s) => !s)}
+            className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-sky-400/50 bg-[#041034]/90 px-3 py-2 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:text-white"
+          >
+            Steps
+            <ChevronDownIcon
+              className={`h-3.5 w-3.5 transition-transform ${showSteps ? "rotate-180" : ""}`}
+            />
+          </button>
+        )}
       </div>
     </div>
   );

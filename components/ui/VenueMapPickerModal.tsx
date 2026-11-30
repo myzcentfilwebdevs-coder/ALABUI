@@ -63,10 +63,14 @@ function createAlabLogoPinIcon(L: typeof LType) {
   });
 }
 
+/**
+ * Pure 100% Fullscreen ALAB FC Map Venue Picker for Admin (Phone, Tablet & Desktop).
+ * - Map fills 100% of the screen edge-to-edge with compact floating search & save controls.
+ * - Uses the ALAB FC shield logo as the draggable pin marker.
+ */
 export default function VenueMapPickerModal({
   open,
   initialValue = "",
-  title = "Pin Exact Venue Location",
   onClose,
   onConfirm,
 }: VenueMapPickerModalProps) {
@@ -74,7 +78,6 @@ export default function VenueMapPickerModal({
   return createPortal(
     <VenueMapPickerFullscreen
       initialValue={initialValue}
-      title={title}
       onClose={onClose}
       onConfirm={onConfirm}
     />,
@@ -84,12 +87,10 @@ export default function VenueMapPickerModal({
 
 function VenueMapPickerFullscreen({
   initialValue,
-  title,
   onClose,
   onConfirm,
 }: {
   initialValue: string;
-  title: string;
   onClose: () => void;
   onConfirm: (result: VenueSelectionResult) => void;
 }) {
@@ -104,7 +105,6 @@ function VenueMapPickerFullscreen({
   const satLabelsRef = useRef<LType.TileLayer | null>(null);
 
   const [venueName, setVenueName] = useState(initialParsed.name);
-  const [detectedAddress, setDetectedAddress] = useState("");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
     initialParsed.hasCoords && initialParsed.lat !== null && initialParsed.lng !== null
       ? { lat: initialParsed.lat, lng: initialParsed.lng }
@@ -141,7 +141,6 @@ function VenueMapPickerFullscreen({
   async function lookupAddress(lat: number, lng: number, fillNameIfEmpty: boolean) {
     const info = await reverseGeocodeCoords(lat, lng);
     if (!info) return;
-    setDetectedAddress(info.address);
     if (fillNameIfEmpty && !venueNameRef.current.trim()) {
       setVenueName(info.label);
     }
@@ -201,19 +200,19 @@ function VenueMapPickerFullscreen({
       const map = L.map(mapContainerRef.current, {
         center: startCenter,
         zoom: startZoom,
-        zoomControl: true,
+        zoomControl: false,
         attributionControl: false,
       });
+
+      L.control.zoom({ position: "bottomright" }).addTo(map);
 
       const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
       });
-
       const satLayer = L.tileLayer(
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         { maxZoom: 19 }
       );
-
       const satLabels = L.tileLayer(
         "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
         { maxZoom: 19, opacity: 0.9 }
@@ -320,15 +319,13 @@ function VenueMapPickerFullscreen({
 
     setSearchResults(list);
     if (list.length === 0) {
-      setSearchError(
-        "No matching place found. Try a nearby city/landmark, or zoom & click directly on the map."
-      );
+      setSearchError("No place found — tap directly on the map to drop the pin.");
     }
   }
 
   function handleSelectSearchResult(item: MapSearchPlace) {
     setVenueName(item.label);
-    setDetectedAddress(item.address);
+    setSearchQuery(item.label);
     setSearchResults([]);
     setSearchError(null);
     placePin(item.lat, item.lng, 17, false);
@@ -336,7 +333,7 @@ function VenueMapPickerFullscreen({
 
   function handleUseMyLocation() {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setSearchError("GPS location is not available on this browser.");
+      setSearchError("GPS unavailable — tap directly on the map.");
       return;
     }
     setLocatingGps(true);
@@ -348,7 +345,7 @@ function VenueMapPickerFullscreen({
       },
       () => {
         setLocatingGps(false);
-        setSearchError("Location permission denied. Search or click directly on the map.");
+        setSearchError("Location denied — search or tap directly on the map.");
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -356,7 +353,7 @@ function VenueMapPickerFullscreen({
 
   function handleConfirmSelection() {
     if (!coords) {
-      setSearchError("Tap anywhere on the map or select a place to drop the ALAB pin first.");
+      setSearchError("Tap on the map to drop the ALAB pin first.");
       return;
     }
     const cleanName = venueName.trim() || `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`;
@@ -370,42 +367,29 @@ function VenueMapPickerFullscreen({
   }
 
   return (
-    <div className="fixed inset-0 z-[80] flex h-dvh w-screen flex-col overflow-hidden bg-[#041034] pt-[env(safe-area-inset-top)] text-white">
-      {/* Header */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-blue-400/25 bg-gradient-to-r from-[#0a2670] via-[#081d5c] to-[#061544] px-3 py-2.5 sm:px-5 sm:py-3">
-        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-400/45 bg-[#041038] p-1 shadow-[0_0_14px_rgba(56,189,248,0.4)]">
-            <Image src={alabIcon} alt="ALAB FC" className="h-full w-full object-contain" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-extrabold text-white sm:text-base">{title}</h3>
-            <p className="truncate text-[11px] text-blue-200/80">
-              Search a place or tap &amp; drag the ALAB pin to the exact field.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close map picker"
-          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-blue-400/30 bg-blue-950/75 px-2.5 py-1.5 text-xs font-bold text-blue-100 transition hover:border-sky-400 hover:bg-blue-900 hover:text-white sm:px-3.5"
-        >
-          <CloseIcon className="h-4 w-4" />
-          <span className="hidden sm:inline">Close</span>
-        </button>
-      </div>
+    <div className="fixed inset-0 z-[80] h-dvh w-screen overflow-hidden bg-[#0b1938]">
+      {/* 100% PURE FULLSCREEN MAP CANVAS */}
+      <div ref={mapContainerRef} className="h-full w-full" />
 
-      {/* Search & GPS Controls */}
-      <div className="relative z-[450] shrink-0 space-y-2 border-b border-blue-400/20 bg-[#041034]/98 px-3 py-2.5 sm:px-5">
-        <form onSubmit={handleSearchPlaces} className="flex flex-wrap gap-2">
-          <div className="relative w-full sm:min-w-[220px] sm:flex-1">
-            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-300/80" />
+      {/* Top Floating Search + Map Controls */}
+      <div className="pointer-events-none absolute inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[450] space-y-1.5 sm:inset-x-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Floating Search Form */}
+          <form
+            onSubmit={handleSearchPlaces}
+            className="pointer-events-auto flex w-full items-center gap-1.5 rounded-2xl border border-sky-400/50 bg-[#041034]/92 p-1.5 shadow-xl backdrop-blur-md sm:max-w-lg sm:flex-1"
+          >
+            <Image
+              src={alabIcon}
+              alt="ALAB FC"
+              className="ml-1 h-6 w-6 shrink-0 object-contain"
+            />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search venue (e.g. Vermosa Sports Hub, Taguig, Alabang)..."
-              className="w-full rounded-xl border border-sky-400/35 bg-[#030b26] py-2 pl-9 pr-8 text-xs text-white placeholder:text-blue-300/50 focus:border-sky-300 focus:outline-none sm:text-sm"
+              placeholder="Search venue or tap map to pin..."
+              className="min-w-0 flex-1 bg-transparent px-1.5 py-1 text-xs font-medium text-white placeholder:text-blue-200/60 focus:outline-none sm:text-sm"
             />
             {searchQuery && (
               <button
@@ -416,49 +400,83 @@ function VenueMapPickerFullscreen({
                   setSearchError(null);
                 }}
                 aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-blue-300/70 hover:text-white"
+                className="rounded-lg p-1 text-blue-300/75 hover:text-white"
               >
                 <CloseIcon className="h-3.5 w-3.5" />
               </button>
             )}
-          </div>
-
-          <div className="flex w-full items-center gap-2 sm:w-auto">
             <button
               type="submit"
               disabled={searching || !searchQuery.trim()}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2 text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.45)] transition hover:from-blue-500 hover:to-sky-400 disabled:opacity-50 sm:flex-none"
+              aria-label="Search map"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.45)] disabled:opacity-45"
             >
               <SearchIcon className="h-3.5 w-3.5" />
-              {searching ? "Searching..." : "Search Map"}
             </button>
-
             <button
               type="button"
               onClick={handleUseMyLocation}
               disabled={locatingGps}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#06184c] px-3 py-2 text-xs font-bold text-sky-200 transition hover:border-sky-300 hover:bg-blue-800/50 hover:text-white disabled:opacity-50 sm:flex-none"
+              title="Use my GPS location"
+              aria-label="Use my GPS location"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-400/35 bg-[#06184c] text-sky-300 hover:border-sky-300 hover:text-white disabled:opacity-45"
             >
-              <MapPinIcon className="h-3.5 w-3.5 text-sky-400" />
-              {locatingGps ? "Locating..." : "My Location"}
+              <MapPinIcon className="h-3.5 w-3.5" />
+            </button>
+          </form>
+
+          {/* Street / Satellite + Close */}
+          <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-1.5">
+            <div className="inline-flex rounded-xl border border-sky-400/45 bg-[#041034]/90 p-0.5 text-[11px] font-bold shadow-xl backdrop-blur-md sm:p-1">
+              <button
+                type="button"
+                onClick={() => setMapStyle("street")}
+                className={`rounded-lg px-2 py-1 transition sm:px-2.5 ${
+                  mapStyle === "street"
+                    ? "bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.5)]"
+                    : "text-blue-200 hover:text-white"
+                }`}
+              >
+                Street
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapStyle("satellite")}
+                className={`rounded-lg px-2 py-1 transition sm:px-2.5 ${
+                  mapStyle === "satellite"
+                    ? "bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.5)]"
+                    : "text-blue-200 hover:text-white"
+                }`}
+              >
+                Satellite
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close map picker"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-400/45 bg-[#041034]/90 text-white shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80"
+            >
+              <CloseIcon className="h-4 w-4" />
             </button>
           </div>
-        </form>
+        </div>
 
         {searchError && (
-          <p className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-medium text-amber-200">
+          <div className="pointer-events-auto max-w-md rounded-xl border border-amber-400/45 bg-[#041034]/92 px-3 py-1.5 text-[11px] font-semibold text-amber-200 shadow-lg backdrop-blur-md">
             {searchError}
-          </p>
+          </div>
         )}
 
         {searchResults.length > 0 && (
-          <div className="sidebar-scroll absolute inset-x-3 top-full z-[500] mt-1 max-h-56 space-y-1 overflow-y-auto rounded-xl border border-sky-400/45 bg-[#030c29]/98 p-1.5 shadow-2xl backdrop-blur-xl sm:inset-x-5">
+          <div className="sidebar-scroll pointer-events-auto max-h-56 w-full max-w-lg space-y-1 overflow-y-auto rounded-2xl border border-sky-400/45 bg-[#030c29]/95 p-1.5 shadow-2xl backdrop-blur-xl">
             {searchResults.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectSearchResult(item)}
-                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-blue-600/30"
+                className="flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-blue-600/30"
               >
                 <MapPinIcon className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
                 <div className="min-w-0">
@@ -471,89 +489,25 @@ function VenueMapPickerFullscreen({
         )}
       </div>
 
-      {/* FULLSCREEN EDGE-TO-EDGE MAP CANVAS */}
-      <div className="relative min-h-0 w-full flex-1 bg-[#0b1938]">
-        <div ref={mapContainerRef} className="h-full w-full" />
-
-        {/* Street / Satellite Switcher */}
-        <div className="pointer-events-auto absolute right-3 top-3 z-[400] inline-flex rounded-xl border border-sky-400/45 bg-[#041034]/92 p-1 text-[11px] font-bold shadow-lg backdrop-blur-md">
+      {/* Compact Floating Bottom Save Bar */}
+      <div className="pointer-events-none absolute inset-x-3 bottom-[calc(0.85rem+env(safe-area-inset-bottom))] z-[450] flex justify-center pr-11 sm:inset-x-4">
+        <div className="pointer-events-auto flex w-full max-w-xl flex-col gap-2 rounded-2xl border border-sky-400/50 bg-[#041034]/92 p-2 shadow-2xl backdrop-blur-md sm:flex-row sm:items-center">
+          <input
+            type="text"
+            value={venueName}
+            onChange={(e) => setVenueName(e.target.value)}
+            placeholder={coords ? "Venue name (e.g. Vermosa Sports Hub)" : "Tap anywhere on map to pin..."}
+            className="min-w-0 flex-1 rounded-xl border border-blue-400/30 bg-[#030b26]/90 px-3 py-2 text-xs font-semibold text-white placeholder:text-blue-200/55 focus:border-sky-400 focus:outline-none sm:text-sm"
+          />
           <button
             type="button"
-            onClick={() => setMapStyle("street")}
-            className={`rounded-lg px-2.5 py-1 transition ${
-              mapStyle === "street"
-                ? "bg-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]"
-                : "text-blue-200 hover:text-white"
-            }`}
+            onClick={handleConfirmSelection}
+            disabled={!coords}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2 text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.55)] transition hover:from-blue-500 hover:to-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
           >
-            Street
+            <CheckIcon className="h-4 w-4" />
+            Save Pin
           </button>
-          <button
-            type="button"
-            onClick={() => setMapStyle("satellite")}
-            className={`rounded-lg px-2.5 py-1 transition ${
-              mapStyle === "satellite"
-                ? "bg-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]"
-                : "text-blue-200 hover:text-white"
-            }`}
-          >
-            Satellite
-          </button>
-        </div>
-
-        {!coords && (
-          <div className="pointer-events-none absolute bottom-3 left-1/2 z-[400] w-max max-w-[90vw] -translate-x-1/2 rounded-full border border-sky-400/50 bg-[#041034]/92 px-3.5 py-1.5 text-center text-[11px] font-bold text-sky-100 shadow-lg backdrop-blur-md">
-            Tap anywhere on the map to drop the ALAB venue pin
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Save Bar (Safe Area Compatible for Phones & Tablets) */}
-      <div className="shrink-0 border-t border-blue-400/25 bg-[#051238] px-3 pt-2.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-3">
-        <div className="grid gap-2.5 sm:grid-cols-12 sm:items-end sm:gap-3">
-          <div className="sm:col-span-8">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="text-[11px] font-semibold text-blue-200 sm:text-xs">
-                Venue Display Name
-              </label>
-              {coords && (
-                <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200">
-                  {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}
-                </span>
-              )}
-            </div>
-            <input
-              type="text"
-              value={venueName}
-              onChange={(e) => setVenueName(e.target.value)}
-              placeholder="e.g. Vermosa Sports Hub — Imus, Cavite"
-              className="w-full rounded-xl border border-blue-400/30 bg-[#030b26] px-3.5 py-2 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none sm:text-sm"
-            />
-            {detectedAddress && (
-              <p className="mt-1 hidden truncate text-[10.5px] text-blue-200/70 sm:block" title={detectedAddress}>
-                Pinned area: {detectedAddress}
-              </p>
-            )}
-          </div>
-
-          <div className="flex items-center justify-end gap-2 sm:col-span-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 rounded-xl border border-blue-400/25 bg-blue-950/60 px-3.5 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-900/60 sm:flex-none"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirmSelection}
-              disabled={!coords}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.55)] transition hover:from-blue-500 hover:to-sky-400 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
-            >
-              <CheckIcon className="h-4 w-4" />
-              Save Exact Pin
-            </button>
-          </div>
         </div>
       </div>
     </div>
