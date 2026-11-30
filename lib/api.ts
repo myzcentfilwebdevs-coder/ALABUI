@@ -61,6 +61,14 @@ export const DASHBOARD_ENDPOINTS = {
     `${API_BASE_URL}/api/tournaments/roster/${rosterId}/consent`,
   users: `${API_BASE_URL}/api/users`,
   userRole: (userId: number | string) => `${API_BASE_URL}/api/users/${userId}/role`,
+  soas: `${API_BASE_URL}/api/soa`,
+  soaById: (id: number | string) => `${API_BASE_URL}/api/soa/${id}`,
+  soaSettings: `${API_BASE_URL}/api/soa/settings`,
+  soaComputePreview: `${API_BASE_URL}/api/soa/compute-preview`,
+  soaGenerateMonthly: `${API_BASE_URL}/api/soa/generate-monthly`,
+  soaPay: (id: number | string) => `${API_BASE_URL}/api/soa/${id}/pay`,
+  soaVerifyPayment: (paymentId: number | string) =>
+    `${API_BASE_URL}/api/soa/payments/${paymentId}/verify`,
 } as const;
 
 const TOKEN_KEY = "token";
@@ -3371,4 +3379,464 @@ export async function updateAdminUserRole(
       error: typeof res.data?.error === "string" ? res.data.error : undefined,
     },
   };
+}
+
+
+export type TrainingBillingMode = "fixed_monthly" | "per_session";
+
+export interface SOASettings {
+  setting_id: number;
+  training_billing_mode: TrainingBillingMode;
+  monthly_training_fee: number;
+  per_session_fee: number;
+  default_registration_fee: number;
+  default_jersey_fee: number;
+  default_due_day: number;
+  scholar_exempt_training: boolean;
+  auto_pull_tournaments: boolean;
+  require_parent_consent_for_tournament_fee: boolean;
+  updated_at?: string;
+}
+
+export interface SOAItemRecord {
+  item_id: number;
+  soa_id: number;
+  fee_type_id: number | null;
+  fee_type: string;
+  tournament_id: number | null;
+  description: string;
+  amount: number;
+}
+
+export interface SOAPaymentRecord {
+  payment_id: number;
+  soa_id: number;
+  amount_paid: number;
+  payment_method_id: number | null;
+  payment_method: string;
+  reference_number: string;
+  receipt_url: string;
+  verified_by: number | null;
+  is_verified: boolean;
+  paid_at: string;
+}
+
+export interface SOARecord {
+  soa_id: number;
+  soa_number: string;
+  player_id: number;
+  player_name: string;
+  is_scholar: boolean;
+  player_type: string;
+  jersey_number: number | null;
+  age_category: string;
+  parent_user_id: number | null;
+  parent_name: string;
+  billing_period: string;
+  due_date: string;
+  total_amount: number;
+  amount_paid: number;
+  balance: number;
+  status_id: number | null;
+  status: string;
+  notes: string;
+  items: SOAItemRecord[];
+  payments: SOAPaymentRecord[];
+  created_at: string;
+}
+
+export interface SOAListResponse {
+  count: number;
+  summary: {
+    total_billed: number;
+    total_paid: number;
+    total_balance: number;
+  };
+  soas: SOARecord[];
+}
+
+export interface ComputedSOAItem {
+  fee_type_id: number;
+  fee_type: string;
+  tournament_id?: number | null;
+  description: string;
+  amount: number;
+  is_waived: boolean;
+  waived_amount: number;
+}
+
+export interface ComputedTournamentFee {
+  tournament_id: number;
+  title: string;
+  start_date: string;
+  registration_fee: number;
+  parent_consent: boolean;
+  already_billed: boolean;
+  included: boolean;
+}
+
+export interface PlayerSOAPreview {
+  player_id: number;
+  player_name: string;
+  age_category: string;
+  jersey_number: number | null;
+  is_scholar: boolean;
+  player_type: string;
+  parent_user_id: number | null;
+  parent_name: string;
+  month: string;
+  billing_period: string;
+  due_date: string;
+  billing_mode: TrainingBillingMode;
+  present_sessions: number;
+  training_fee: number;
+  training_waived: boolean;
+  training_waived_value: number;
+  tournament_fees_total: number;
+  total_amount: number;
+  existing_soa_id: number | null;
+  existing_soa_number: string;
+  tournaments: ComputedTournamentFee[];
+  items: ComputedSOAItem[];
+}
+
+export interface SOAPreviewResponse {
+  month: string;
+  billing_period: string;
+  due_date: string;
+  settings: SOASettings;
+  total_players: number;
+  scholar_count: number;
+  already_billed_count: number;
+  estimated_total: number;
+  preview?: PlayerSOAPreview | null;
+  previews: PlayerSOAPreview[];
+}
+
+function normalizeSOASettings(raw: Record<string, unknown>): SOASettings {
+  const mode = String(raw.training_billing_mode ?? "fixed_monthly");
+  return {
+    setting_id: Number(raw.setting_id ?? 1) || 1,
+    training_billing_mode: mode === "per_session" ? "per_session" : "fixed_monthly",
+    monthly_training_fee: Number(raw.monthly_training_fee ?? 1500) || 0,
+    per_session_fee: Number(raw.per_session_fee ?? 250) || 0,
+    default_registration_fee: Number(raw.default_registration_fee ?? 500) || 0,
+    default_jersey_fee: Number(raw.default_jersey_fee ?? 800) || 0,
+    default_due_day: Number(raw.default_due_day ?? 15) || 15,
+    scholar_exempt_training:
+      typeof raw.scholar_exempt_training === "boolean" ? raw.scholar_exempt_training : true,
+    auto_pull_tournaments:
+      typeof raw.auto_pull_tournaments === "boolean" ? raw.auto_pull_tournaments : true,
+    require_parent_consent_for_tournament_fee: Boolean(
+      raw.require_parent_consent_for_tournament_fee
+    ),
+    updated_at: typeof raw.updated_at === "string" ? raw.updated_at : undefined,
+  };
+}
+
+function normalizeSOARecord(raw: Record<string, unknown>): SOARecord {
+  const items: SOAItemRecord[] = asObjectArray(raw.items).map((it) => {
+    const feeObj =
+      it.fee_type && typeof it.fee_type === "object"
+        ? (it.fee_type as Record<string, unknown>)
+        : null;
+    return {
+      item_id: Number(it.item_id ?? it.id ?? 0) || 0,
+      soa_id: Number(it.soa_id ?? raw.soa_id ?? 0) || 0,
+      fee_type_id: it.fee_type_id !== null && it.fee_type_id !== undefined ? Number(it.fee_type_id) : null,
+      fee_type: typeof it.fee_type === "string" ? it.fee_type : String(feeObj?.details ?? "Fee"),
+      tournament_id:
+        it.tournament_id !== null && it.tournament_id !== undefined
+          ? Number(it.tournament_id)
+          : null,
+      description: String(it.description ?? ""),
+      amount: Number(it.amount ?? 0) || 0,
+    };
+  });
+
+  const payments: SOAPaymentRecord[] = asObjectArray(raw.payments).map((p) => {
+    const methodObj =
+      p.payment_method && typeof p.payment_method === "object"
+        ? (p.payment_method as Record<string, unknown>)
+        : null;
+    const verifiedBy =
+      p.verified_by !== null && p.verified_by !== undefined ? Number(p.verified_by) : null;
+    return {
+      payment_id: Number(p.payment_id ?? p.id ?? 0) || 0,
+      soa_id: Number(p.soa_id ?? raw.soa_id ?? 0) || 0,
+      amount_paid: Number(p.amount_paid ?? 0) || 0,
+      payment_method_id:
+        p.payment_method_id !== null && p.payment_method_id !== undefined
+          ? Number(p.payment_method_id)
+          : null,
+      payment_method:
+        typeof p.payment_method === "string"
+          ? p.payment_method
+          : String(methodObj?.details ?? "Payment"),
+      reference_number: String(p.reference_number ?? ""),
+      receipt_url: String(p.receipt_url ?? ""),
+      verified_by: verifiedBy,
+      is_verified:
+        typeof p.is_verified === "boolean"
+          ? p.is_verified
+          : verifiedBy !== null && verifiedBy > 0,
+      paid_at: String(p.paid_at ?? ""),
+    };
+  });
+
+  const jerseyRaw = raw.jersey_number;
+  const jersey =
+    jerseyRaw !== null && jerseyRaw !== undefined && !Number.isNaN(Number(jerseyRaw))
+      ? Number(jerseyRaw)
+      : null;
+
+  const isScholar = Boolean(raw.is_scholar);
+
+  return {
+    soa_id: Number(raw.soa_id ?? raw.id ?? 0) || 0,
+    soa_number: String(raw.soa_number ?? ""),
+    player_id: Number(raw.player_id ?? raw.player_user_id ?? 0) || 0,
+    player_name: String(raw.player_name ?? ""),
+    is_scholar: isScholar,
+    player_type: String(raw.player_type ?? (isScholar ? "Full Scholar" : "Regular")),
+    jersey_number: jersey,
+    age_category: String(raw.age_category ?? ""),
+    parent_user_id:
+      raw.parent_user_id !== null && raw.parent_user_id !== undefined
+        ? Number(raw.parent_user_id)
+        : null,
+    parent_name: String(raw.parent_name ?? ""),
+    billing_period: String(raw.billing_period ?? ""),
+    due_date: String(raw.due_date ?? "").slice(0, 10),
+    total_amount: Number(raw.total_amount ?? 0) || 0,
+    amount_paid: Number(raw.amount_paid ?? 0) || 0,
+    balance: Number(raw.balance ?? 0) || 0,
+    status_id: raw.status_id !== null && raw.status_id !== undefined ? Number(raw.status_id) : null,
+    status: String(raw.status ?? "Unpaid"),
+    notes: String(raw.notes ?? ""),
+    items,
+    payments,
+    created_at: String(raw.created_at ?? ""),
+  };
+}
+
+export async function fetchSOAs(params?: {
+  status?: string;
+  player_id?: number;
+}): Promise<ApiResult<SOAListResponse | null>> {
+  const qs = new URLSearchParams();
+  if (params?.status && params.status !== "all") qs.set("status", params.status);
+  if (params?.player_id && params.player_id > 0) qs.set("player_id", String(params.player_id));
+  const query = qs.toString();
+  const url = query ? `${DASHBOARD_ENDPOINTS.soas}?${query}` : DASHBOARD_ENDPOINTS.soas;
+
+  const res = await authRequest<Record<string, unknown>>(url);
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    return { ...res, data: null };
+  }
+
+  const soas = asObjectArray(res.data.soas).map(normalizeSOARecord);
+  const sumRaw = (
+    res.data.summary && typeof res.data.summary === "object" ? res.data.summary : {}
+  ) as Record<string, unknown>;
+
+  return {
+    ...res,
+    data: {
+      count: Number(res.data.count ?? soas.length) || soas.length,
+      summary: {
+        total_billed: Number(sumRaw.total_billed ?? 0) || 0,
+        total_paid: Number(sumRaw.total_paid ?? 0) || 0,
+        total_balance: Number(sumRaw.total_balance ?? 0) || 0,
+      },
+      soas,
+    },
+  };
+}
+
+export async function fetchSOASettings(): Promise<ApiResult<SOASettings | null>> {
+  const res = await authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaSettings);
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    return { ...res, data: null };
+  }
+  const raw =
+    res.data.settings && typeof res.data.settings === "object"
+      ? (res.data.settings as Record<string, unknown>)
+      : res.data;
+  return { ...res, data: normalizeSOASettings(raw) };
+}
+
+export async function updateSOASettings(
+  payload: Partial<Omit<SOASettings, "setting_id" | "updated_at">>
+): Promise<ApiResult<SOASettings | null>> {
+  const res = await authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaSettings, {
+    method: "PUT",
+    body: payload,
+  });
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    return { ...res, data: null };
+  }
+  const raw =
+    res.data.settings && typeof res.data.settings === "object"
+      ? (res.data.settings as Record<string, unknown>)
+      : res.data;
+  return { ...res, data: normalizeSOASettings(raw) };
+}
+
+export async function fetchSOAPreview(params?: {
+  month?: string;
+  player_id?: number;
+}): Promise<ApiResult<SOAPreviewResponse | null>> {
+  const qs = new URLSearchParams();
+  if (params?.month) qs.set("month", params.month);
+  if (params?.player_id && params.player_id > 0) qs.set("player_id", String(params.player_id));
+  const query = qs.toString();
+  const url = query
+    ? `${DASHBOARD_ENDPOINTS.soaComputePreview}?${query}`
+    : DASHBOARD_ENDPOINTS.soaComputePreview;
+
+  const res = await authRequest<Record<string, unknown>>(url);
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    return { ...res, data: null };
+  }
+
+  const settingsRaw =
+    res.data.settings && typeof res.data.settings === "object"
+      ? (res.data.settings as Record<string, unknown>)
+      : {};
+
+  const parsePreview = (p: Record<string, unknown>): PlayerSOAPreview => ({
+    player_id: Number(p.player_id ?? 0) || 0,
+    player_name: String(p.player_name ?? ""),
+    age_category: String(p.age_category ?? ""),
+    jersey_number:
+      p.jersey_number !== null && p.jersey_number !== undefined ? Number(p.jersey_number) : null,
+    is_scholar: Boolean(p.is_scholar),
+    player_type: String(p.player_type ?? (p.is_scholar ? "Full Scholar" : "Regular")),
+    parent_user_id:
+      p.parent_user_id !== null && p.parent_user_id !== undefined ? Number(p.parent_user_id) : null,
+    parent_name: String(p.parent_name ?? ""),
+    month: String(p.month ?? res.data.month ?? ""),
+    billing_period: String(p.billing_period ?? res.data.billing_period ?? ""),
+    due_date: String(p.due_date ?? res.data.due_date ?? "").slice(0, 10),
+    billing_mode: p.billing_mode === "per_session" ? "per_session" : "fixed_monthly",
+    present_sessions: Number(p.present_sessions ?? 0) || 0,
+    training_fee: Number(p.training_fee ?? 0) || 0,
+    training_waived: Boolean(p.training_waived),
+    training_waived_value: Number(p.training_waived_value ?? 0) || 0,
+    tournament_fees_total: Number(p.tournament_fees_total ?? 0) || 0,
+    total_amount: Number(p.total_amount ?? 0) || 0,
+    existing_soa_id:
+      p.existing_soa_id !== null && p.existing_soa_id !== undefined
+        ? Number(p.existing_soa_id)
+        : null,
+    existing_soa_number: String(p.existing_soa_number ?? ""),
+    tournaments: asObjectArray(p.tournaments).map((t) => ({
+      tournament_id: Number(t.tournament_id ?? 0) || 0,
+      title: String(t.title ?? ""),
+      start_date: String(t.start_date ?? "").slice(0, 10),
+      registration_fee: Number(t.registration_fee ?? 0) || 0,
+      parent_consent: Boolean(t.parent_consent),
+      already_billed: Boolean(t.already_billed),
+      included: Boolean(t.included),
+    })),
+    items: asObjectArray(p.items).map((it) => ({
+      fee_type_id: Number(it.fee_type_id ?? 52) || 52,
+      fee_type: String(it.fee_type ?? "Fee"),
+      tournament_id:
+        it.tournament_id !== null && it.tournament_id !== undefined
+          ? Number(it.tournament_id)
+          : null,
+      description: String(it.description ?? ""),
+      amount: Number(it.amount ?? 0) || 0,
+      is_waived: Boolean(it.is_waived),
+      waived_amount: Number(it.waived_amount ?? 0) || 0,
+    })),
+  });
+
+  const previews = asObjectArray(res.data.previews).map(parsePreview);
+  const single =
+    res.data.preview && typeof res.data.preview === "object"
+      ? parsePreview(res.data.preview as Record<string, unknown>)
+      : previews[0] ?? null;
+
+  return {
+    ...res,
+    data: {
+      month: String(res.data.month ?? ""),
+      billing_period: String(res.data.billing_period ?? ""),
+      due_date: String(res.data.due_date ?? "").slice(0, 10),
+      settings: normalizeSOASettings(settingsRaw),
+      total_players: Number(res.data.total_players ?? previews.length) || previews.length,
+      scholar_count: Number(res.data.scholar_count ?? 0) || 0,
+      already_billed_count: Number(res.data.already_billed_count ?? 0) || 0,
+      estimated_total: Number(res.data.estimated_total ?? 0) || 0,
+      preview: single,
+      previews,
+    },
+  };
+}
+
+export async function createSOA(payload: {
+  player_id: number;
+  billing_period: string;
+  due_date: string;
+  notes?: string;
+  items: Array<{
+    fee_type_id?: number;
+    fee_type?: string;
+    tournament_id?: number | null;
+    description: string;
+    amount: number;
+  }>;
+}) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soas, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function generateMonthlySOAs(payload: {
+  month: string;
+  due_date?: string;
+  player_ids?: number[];
+  skip_zero_total?: boolean;
+  notes?: string;
+}) {
+  return authRequest<{
+    message?: string;
+    created_count?: number;
+    skipped_existing?: number;
+    skipped_zero?: number;
+  }>(DASHBOARD_ENDPOINTS.soaGenerateMonthly, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function deleteSOA(soaId: number) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaById(soaId), {
+    method: "DELETE",
+  });
+}
+
+export async function submitSOAPayment(
+  soaId: number,
+  payload: {
+    amount_paid: number;
+    payment_method: string;
+    reference_number?: string;
+    receipt_url?: string;
+  }
+) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaPay(soaId), {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function verifySOAPayment(paymentId: number) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaVerifyPayment(paymentId), {
+    method: "PATCH",
+  });
 }

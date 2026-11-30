@@ -48,6 +48,7 @@ import AttendanceManager from "./AttendanceManager";
 import PlayersManager from "./PlayersManager";
 import CustomSelect from "@/components/ui/CustomSelect";
 import ProfileManager from "./ProfileManager";
+import SOAManager from "./SOAManager";
 import TournamentsManager from "./TournamentsManager";
 import UserManagementManager from "./UserManagementManager";
 import AddPlayerModal from "./AddPlayerModal";
@@ -1174,6 +1175,16 @@ export default function DashboardClient() {
                 isAdmin={isAdmin}
                 actions={activeGroup.actions}
                 onProfileUpdated={() => void loadDashboard()}
+              />
+            ) : groupCategory(activeGroup.parent.name) === "soa" ? (
+              <SOAManager
+                roleId={data.role_id}
+                isAdmin={isAdmin}
+                canManage={isAdmin || data.access.module_ids.includes(17)}
+                canDelete={isAdmin || data.access.module_ids.includes(18)}
+                canPay={isAdmin || data.role_id === 7 || data.access.module_ids.includes(19)}
+                canVerify={isAdmin || data.access.module_ids.includes(20)}
+                onDataChanged={() => void loadDashboard()}
               />
             ) : groupCategory(activeGroup.parent.name) === "users" ? (
               <UserManagementManager
