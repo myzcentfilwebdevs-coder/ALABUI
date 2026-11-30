@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import "leaflet/dist/leaflet.css";
 import type LType from "leaflet";
-import alabIcon from "@/app/icon.png";
+import alabCrest from "@/app/logo/logoALAB.png";
+import { ALAB_MAP_PIN_DATA_URI } from "@/lib/alabPinIcon";
 import {
   CheckIcon,
   CloseIcon,
@@ -40,26 +41,11 @@ const DEFAULT_CENTER: [number, number] = [14.5547, 121.0244];
 const DEFAULT_ZOOM = 12;
 
 function createAlabLogoPinIcon(L: typeof LType) {
-  const logoSrc = alabIcon.src;
-  return L.divIcon({
-    className: "alab-map-pin-wrapper",
-    html: `
-      <div style="position:relative;width:54px;height:66px;display:flex;align-items:flex-start;justify-content:center;filter:drop-shadow(0 8px 18px rgba(14,165,233,0.9));">
-        <svg width="54" height="66" viewBox="0 0 54 66" fill="none" xmlns="http://www.w3.org/2000/svg" style="position:absolute;inset:0;">
-          <path d="M27 2C13.193 2 2 13.193 2 27C2 43.2 27 64 27 64C27 64 52 43.2 52 27C52 13.193 40.807 2 27 2Z" fill="url(#alabPickPinGrad)" stroke="#E0F2FE" stroke-width="2.5"/>
-          <circle cx="27" cy="26" r="19" fill="#041038" stroke="#7DD3FC" stroke-width="1.5"/>
-          <defs>
-            <linearGradient id="alabPickPinGrad" x1="27" y1="2" x2="27" y2="64" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#38BDF8"/>
-              <stop offset="1" stop-color="#1D4ED8"/>
-            </linearGradient>
-          </defs>
-        </svg>
-        <img src="${logoSrc}" alt="ALAB FC" style="position:relative;margin-top:9px;width:32px;height:32px;object-fit:contain;pointer-events:none;" />
-      </div>
-    `,
+  return L.icon({
+    iconUrl: ALAB_MAP_PIN_DATA_URI,
     iconSize: [54, 66],
     iconAnchor: [27, 64],
+    className: "alab-pin-marker",
   });
 }
 
@@ -338,16 +324,37 @@ function VenueMapPickerFullscreen({
     }
     setLocatingGps(true);
     setSearchError(null);
-    navigator.geolocation.getCurrentPosition(
+
+    let bestAcc = Infinity;
+    let watchId: number | null = null;
+    const stop = () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      setLocatingGps(false);
+    };
+
+    const timer = window.setTimeout(stop, 8000);
+
+    watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        setLocatingGps(false);
-        placePin(pos.coords.latitude, pos.coords.longitude, 17, true);
+        const acc = Math.round(pos.coords.accuracy || 9999);
+        if (acc < bestAcc) {
+          bestAcc = acc;
+          placePin(pos.coords.latitude, pos.coords.longitude, 17, true);
+        }
+        if (acc <= 50) {
+          window.clearTimeout(timer);
+          stop();
+        }
       },
       () => {
-        setLocatingGps(false);
+        window.clearTimeout(timer);
+        stop();
         setSearchError("Location denied — search or tap directly on the map.");
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
     );
   }
 
@@ -380,9 +387,9 @@ function VenueMapPickerFullscreen({
             className="pointer-events-auto flex w-full items-center gap-1.5 rounded-2xl border border-sky-400/50 bg-[#041034]/92 p-1.5 shadow-xl backdrop-blur-md sm:max-w-lg sm:flex-1"
           >
             <Image
-              src={alabIcon}
+              src={alabCrest}
               alt="ALAB FC"
-              className="ml-1 h-6 w-6 shrink-0 object-contain"
+              className="ml-1 h-6 w-auto shrink-0 object-contain"
             />
             <input
               type="text"

@@ -223,3 +223,10 @@ input[type="password"]::-ms-clear {
 .leaflet-tooltip-top::before {
   border-top-color: rgba(56, 189, 248, 0.55) !important;
 }
+.leaflet-container .leaflet-marker-pane img.alab-pin-marker {
+  width: 54px !important;
+  height: 66px !important;
+  max-width: 54px !important;
+  max-height: 66px !important;
+  filter: drop-shadow(0 8px 16px rgba(14, 165, 233, 0.85));
+}

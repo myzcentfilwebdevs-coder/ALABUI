@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import Image from "next/image";
 import "leaflet/dist/leaflet.css";
 import type LType from "leaflet";
-import alabIcon from "@/app/icon.png";
+import alabCrest from "@/app/logo/logoALAB.png";
+import { ALAB_MAP_PIN_DATA_URI } from "@/lib/alabPinIcon";
 import {
   ChevronDownIcon,
   CloseIcon,
@@ -29,26 +30,12 @@ interface VenueMapNavigatorModalProps {
 const DEFAULT_CENTER: [number, number] = [14.5547, 121.0244];
 
 function createAlabLogoVenuePin(L: typeof LType) {
-  const logoSrc = alabIcon.src;
-  return L.divIcon({
-    className: "alab-dest-pin-wrapper",
-    html: `
-      <div style="position:relative;width:54px;height:66px;display:flex;align-items:flex-start;justify-content:center;filter:drop-shadow(0 8px 18px rgba(14,165,233,0.9));">
-        <svg width="54" height="66" viewBox="0 0 54 66" fill="none" xmlns="http://www.w3.org/2000/svg" style="position:absolute;inset:0;">
-          <path d="M27 2C13.193 2 2 13.193 2 27C2 43.2 27 64 27 64C27 64 52 43.2 52 27C52 13.193 40.807 2 27 2Z" fill="url(#alabNavPinGrad)" stroke="#E0F2FE" stroke-width="2.5"/>
-          <circle cx="27" cy="26" r="19" fill="#041038" stroke="#7DD3FC" stroke-width="1.5"/>
-          <defs>
-            <linearGradient id="alabNavPinGrad" x1="27" y1="2" x2="27" y2="64" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#38BDF8"/>
-              <stop offset="1" stop-color="#1D4ED8"/>
-            </linearGradient>
-          </defs>
-        </svg>
-        <img src="${logoSrc}" alt="ALAB FC" style="position:relative;margin-top:9px;width:32px;height:32px;object-fit:contain;pointer-events:none;" />
-      </div>
-    `,
+  return L.icon({
+    iconUrl: ALAB_MAP_PIN_DATA_URI,
     iconSize: [54, 66],
     iconAnchor: [27, 64],
+    tooltipAnchor: [0, -64],
+    className: "alab-pin-marker",
   });
 }
 
@@ -70,7 +57,8 @@ function createUserGpsIcon(L: typeof LType) {
  * Pure 100% Fullscreen ALAB FC Map (Phone, Tablet & Desktop).
  * - Map fills 100% of the screen edge-to-edge with minimal floating glass controls.
  * - Uses the ALAB FC shield logo as the venue pin marker.
- * - Auto-points straight to the exact venue pin and automatically draws the route from live GPS.
+ * - Uses continuous high-accuracy GPS refinement (maximumAge: 0) so mobile phones lock onto real
+ *   GPS satellites instead of stale/inaccurate cell-tower/ISP locations.
  */
 export default function VenueMapNavigatorModal({
   open,
@@ -99,13 +87,19 @@ function VenueMapNavigatorFullscreen({
   const leafletRef = useRef<typeof LType | null>(null);
   const destMarkerRef = useRef<LType.Marker | null>(null);
   const userMarkerRef = useRef<LType.Marker | null>(null);
+  const accuracyCircleRef = useRef<LType.Circle | null>(null);
   const routeLineRef = useRef<LType.Polyline | null>(null);
   const routeGlowRef = useRef<LType.Polyline | null>(null);
   const streetLayerRef = useRef<LType.TileLayer | null>(null);
   const satLayerRef = useRef<LType.TileLayer | null>(null);
   const satLabelsRef = useRef<LType.TileLayer | null>(null);
+
   const watchIdRef = useRef<number | null>(null);
+  const initialLockTimerRef = useRef<number | null>(null);
+  const bestAccuracyRef = useRef<number>(Infinity);
   const lastRoutedOriginRef = useRef<{ lat: number; lng: number } | null>(null);
+  const liveTrackingRef = useRef<boolean>(false);
+  const pickingStartRef = useRef<boolean>(false);
 
   const [destCoords, setDestCoords] = useState<{ lat: number; lng: number } | null>(
     parsed.hasCoords && parsed.lat !== null && parsed.lng !== null
@@ -113,6 +107,9 @@ function VenueMapNavigatorFullscreen({
       : null
   );
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [gpsWarning, setGpsWarning] = useState<string | null>(null);
+  const [pickingStart, setPickingStart] = useState(false);
   const [route, setRoute] = useState<DrivingRouteResult | null>(null);
   const [liveTracking, setLiveTracking] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
@@ -122,6 +119,14 @@ function VenueMapNavigatorFullscreen({
   useEffect(() => {
     destCoordsRef.current = destCoords;
   }, [destCoords]);
+
+  useEffect(() => {
+    liveTrackingRef.current = liveTracking;
+  }, [liveTracking]);
+
+  useEffect(() => {
+    pickingStartRef.current = pickingStart;
+  }, [pickingStart]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -136,12 +141,24 @@ function VenueMapNavigatorFullscreen({
     };
   }, [onClose]);
 
+  const stopGpsWatch = useCallback(() => {
+    if (initialLockTimerRef.current !== null) {
+      window.clearTimeout(initialLockTimerRef.current);
+      initialLockTimerRef.current = null;
+    }
+    if (watchIdRef.current !== null && typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+  }, []);
+
   const drawRouteOnMap = useCallback(
     (
       origin: { lat: number; lng: number },
       dest: { lat: number; lng: number },
       routeData: DrivingRouteResult | null,
-      fitToRoute: boolean
+      fitToRoute: boolean,
+      accuracyMeters?: number | null
     ) => {
       const L = leafletRef.current;
       const map = mapRef.current;
@@ -156,6 +173,21 @@ function VenueMapNavigatorFullscreen({
         })
           .bindTooltip("Your Location", { direction: "top", offset: [0, -12] })
           .addTo(map);
+      }
+
+      // Draw translucent accuracy radius circle when accuracy is known and reasonable
+      if (accuracyCircleRef.current) {
+        map.removeLayer(accuracyCircleRef.current);
+        accuracyCircleRef.current = null;
+      }
+      if (accuracyMeters && accuracyMeters > 15 && accuracyMeters <= 2500) {
+        accuracyCircleRef.current = L.circle([origin.lat, origin.lng], {
+          radius: accuracyMeters,
+          color: "#38bdf8",
+          weight: 1,
+          fillColor: "#38bdf8",
+          fillOpacity: 0.12,
+        }).addTo(map);
       }
 
       if (routeGlowRef.current) {
@@ -204,15 +236,126 @@ function VenueMapNavigatorFullscreen({
     async (
       origin: { lat: number; lng: number },
       dest: { lat: number; lng: number },
-      fitToRoute = true
+      fitToRoute = true,
+      accuracyMeters?: number | null
     ) => {
       setUserCoords(origin);
       lastRoutedOriginRef.current = origin;
       const routeRes = await fetchDrivingRoute(origin, dest);
       setRoute(routeRes);
-      drawRouteOnMap(origin, dest, routeRes, fitToRoute);
+      drawRouteOnMap(origin, dest, routeRes, fitToRoute, accuracyMeters);
     },
     [drawRouteOnMap]
+  );
+
+  /**
+   * Starts high-accuracy GPS watching (maximumAge: 0).
+   * - Filters out terrible cell-tower/IP jumps when a better GPS fix already exists.
+   * - In one-shot auto mode (continuous = false), keeps refining up to 15s until GPS locks <= 80m,
+   *   preventing phones from getting stuck on a rough 10km cell-tower fallback.
+   */
+  const startAccurateGps = useCallback(
+    (continuous: boolean) => {
+      if (typeof navigator === "undefined" || !navigator.geolocation) {
+        setGpsWarning("GPS unavailable — tap Set Start to mark your location.");
+        return;
+      }
+
+      stopGpsWatch();
+      bestAccuracyRef.current = Infinity;
+      setGpsWarning(null);
+      if (continuous) {
+        setLiveTracking(true);
+        liveTrackingRef.current = true;
+      }
+
+      let hasFittedOnce = false;
+
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => {
+          const current = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          const acc = Math.round(pos.coords.accuracy || 9999);
+          const dest = destCoordsRef.current;
+
+          // Reject wildly coarse readings if we already obtained a much tighter GPS lock
+          if (bestAccuracyRef.current < 150 && acc > bestAccuracyRef.current * 4 && acc > 500) {
+            return;
+          }
+
+          if (acc < bestAccuracyRef.current) {
+            bestAccuracyRef.current = acc;
+          }
+
+          setGpsAccuracy(acc);
+
+          // If browser only gave an approximate cell-tower/ISP fix (> 800m off), warn user
+          // and keep waiting for the real satellite GPS lock!
+          if (acc > 800) {
+            setGpsWarning(
+              `Approximate GPS (±${formatRouteDistance(acc)}). Turn on Precise Location or tap "Set Start".`
+            );
+            // If we don't have any route yet and accuracy is still somewhat local (< 3km), draw preview
+            // but DO NOT snap across provinces on a 20km+ ISP IP guess!
+            if (acc > 3000 && !lastRoutedOriginRef.current) {
+              return;
+            }
+          } else {
+            setGpsWarning(null);
+          }
+
+          if (userMarkerRef.current) {
+            userMarkerRef.current.setLatLng([current.lat, current.lng]);
+          }
+
+          const prev = lastRoutedOriginRef.current;
+          const accuracyImprovedMuch = acc < bestAccuracyRef.current + 1 && acc <= 150 && !hasFittedOnce;
+          const movedEnough =
+            !prev ||
+            accuracyImprovedMuch ||
+            Math.abs(prev.lat - current.lat) > 0.00025 ||
+            Math.abs(prev.lng - current.lng) > 0.00025;
+
+          if (dest && movedEnough) {
+            const shouldFit = !hasFittedOnce || (acc <= 100 && !liveTrackingRef.current);
+            hasFittedOnce = true;
+            void calculateAndRenderRoute(current, dest, shouldFit, acc);
+          } else if (liveTrackingRef.current && mapRef.current) {
+            mapRef.current.panTo([current.lat, current.lng], { animate: true });
+          }
+
+          // Once initial auto-lock reaches real satellite precision (<= 80m), stop draining battery unless Live GPS is on
+          if (!continuous && !liveTrackingRef.current && acc <= 80) {
+            stopGpsWatch();
+          }
+        },
+        (err) => {
+          if (continuous) {
+            setLiveTracking(false);
+            liveTrackingRef.current = false;
+          }
+          if (err.code === err.PERMISSION_DENIED) {
+            setGpsWarning("Location permission denied — tap \"Set Start\" on the map.");
+          } else {
+            setGpsWarning("Weak GPS signal — tap \"Set Start\" to pick your exact spot.");
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 0,
+          timeout: 20000,
+        }
+      );
+
+      // For initial auto-lock, stop watching after 18s if user didn't turn on continuous Live GPS
+      if (!continuous) {
+        initialLockTimerRef.current = window.setTimeout(() => {
+          if (!liveTrackingRef.current) {
+            stopGpsWatch();
+          }
+        }, 18000);
+      }
+    },
+    [calculateAndRenderRoute, stopGpsWatch]
   );
 
   useEffect(() => {
@@ -253,6 +396,20 @@ function VenueMapNavigatorFullscreen({
       satLabelsRef.current = satLabels;
       mapRef.current = map;
 
+      // Manual tap-to-set starting point when "Set Start" mode is active
+      map.on("click", (ev: LType.LeafletMouseEvent) => {
+        if (!pickingStartRef.current) return;
+        const dest = destCoordsRef.current;
+        if (!dest) return;
+        stopGpsWatch();
+        setLiveTracking(false);
+        liveTrackingRef.current = false;
+        setPickingStart(false);
+        setGpsAccuracy(null);
+        setGpsWarning(null);
+        void calculateAndRenderRoute({ lat: ev.latlng.lat, lng: ev.latlng.lng }, dest, true, null);
+      });
+
       if (typeof ResizeObserver !== "undefined" && mapContainerRef.current) {
         resizeObs = new ResizeObserver(() => {
           if (!cancelled) map.invalidateSize();
@@ -283,28 +440,11 @@ function VenueMapNavigatorFullscreen({
           .bindTooltip(displayName, {
             permanent: true,
             direction: "top",
-            offset: [0, -64],
           })
           .addTo(map);
 
         map.setView([target.lat, target.lng], 17);
-
-        if (typeof navigator !== "undefined" && navigator.geolocation) {
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              if (cancelled || !target) return;
-              void calculateAndRenderRoute(
-                { lat: pos.coords.latitude, lng: pos.coords.longitude },
-                target,
-                true
-              );
-            },
-            () => {
-              // Keep map cleanly focused on the exact ALAB venue pin
-            },
-            { enableHighAccuracy: true, timeout: 8000 }
-          );
-        }
+        startAccurateGps(false);
       }
     }
 
@@ -313,23 +453,21 @@ function VenueMapNavigatorFullscreen({
     return () => {
       cancelled = true;
       resizeObs?.disconnect();
-      if (watchIdRef.current !== null && typeof navigator !== "undefined" && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
+      stopGpsWatch();
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
       }
       destMarkerRef.current = null;
       userMarkerRef.current = null;
+      accuracyCircleRef.current = null;
       routeLineRef.current = null;
       routeGlowRef.current = null;
       streetLayerRef.current = null;
       satLayerRef.current = null;
       satLabelsRef.current = null;
     };
-  }, [displayName, calculateAndRenderRoute]);
+  }, [displayName, calculateAndRenderRoute, startAccurateGps, stopGpsWatch]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -351,40 +489,13 @@ function VenueMapNavigatorFullscreen({
 
   function handleToggleLiveTracking() {
     if (liveTracking) {
-      if (watchIdRef.current !== null && typeof navigator !== "undefined" && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
+      stopGpsWatch();
       setLiveTracking(false);
+      liveTrackingRef.current = false;
       return;
     }
-
-    if (typeof navigator === "undefined" || !navigator.geolocation) return;
-
-    setLiveTracking(true);
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const current = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setUserCoords(current);
-        const dest = destCoordsRef.current;
-        const map = mapRef.current;
-        if (map) map.panTo([current.lat, current.lng], { animate: true });
-        if (userMarkerRef.current) userMarkerRef.current.setLatLng([current.lat, current.lng]);
-
-        const prev = lastRoutedOriginRef.current;
-        const movedEnough =
-          !prev ||
-          Math.abs(prev.lat - current.lat) > 0.0004 ||
-          Math.abs(prev.lng - current.lng) > 0.0004;
-        if (dest && movedEnough) {
-          void calculateAndRenderRoute(current, dest, false);
-        }
-      },
-      () => {
-        setLiveTracking(false);
-      },
-      { enableHighAccuracy: true, maximumAge: 3000, timeout: 12000 }
-    );
+    setPickingStart(false);
+    startAccurateGps(true);
   }
 
   function handleCenterOnVenue() {
@@ -425,63 +536,93 @@ function VenueMapNavigatorFullscreen({
   return (
     <div className="fixed inset-0 z-[85] h-dvh w-screen overflow-hidden bg-[#0b1938]">
       {/* 100% PURE FULLSCREEN MAP CANVAS */}
-      <div ref={mapContainerRef} className="h-full w-full" />
+      <div
+        ref={mapContainerRef}
+        className={`h-full w-full ${pickingStart ? "cursor-crosshair" : ""}`}
+      />
 
       {/* Top Floating Overlay: Compact Venue Pill (Left) + Street/Satellite & Close (Right) */}
-      <div className="pointer-events-none absolute inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[450] flex items-start justify-between gap-2 sm:inset-x-4">
-        {/* Compact ALAB Venue Pill */}
-        <button
-          type="button"
-          onClick={handleCenterOnVenue}
-          className="pointer-events-auto flex max-w-[62vw] items-center gap-2 rounded-2xl border border-sky-400/50 bg-[#041034]/88 px-2.5 py-1.5 text-left shadow-xl backdrop-blur-md transition hover:border-sky-300 sm:max-w-sm sm:px-3 sm:py-2"
-        >
-          <Image src={alabIcon} alt="ALAB FC" className="h-6 w-6 shrink-0 object-contain sm:h-7 sm:w-7" />
-          <div className="min-w-0 leading-tight">
-            <p className="truncate text-xs font-extrabold text-white sm:text-sm">{displayName}</p>
-            {route && (
-              <p className="truncate text-[10.5px] font-bold text-emerald-300">
-                {formatRouteDuration(route.durationSeconds)} • {formatRouteDistance(route.distanceMeters)}
-              </p>
-            )}
-          </div>
-        </button>
-
-        {/* Street / Satellite + Close Button */}
-        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
-          <div className="inline-flex rounded-xl border border-sky-400/45 bg-[#041034]/90 p-0.5 text-[11px] font-bold shadow-xl backdrop-blur-md sm:p-1">
-            <button
-              type="button"
-              onClick={() => setMapStyle("street")}
-              className={`rounded-lg px-2 py-1 transition sm:px-2.5 ${
-                mapStyle === "street"
-                  ? "bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.5)]"
-                  : "text-blue-200 hover:text-white"
-              }`}
-            >
-              Street
-            </button>
-            <button
-              type="button"
-              onClick={() => setMapStyle("satellite")}
-              className={`rounded-lg px-2 py-1 transition sm:px-2.5 ${
-                mapStyle === "satellite"
-                  ? "bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.5)]"
-                  : "text-blue-200 hover:text-white"
-              }`}
-            >
-              Satellite
-            </button>
-          </div>
-
+      <div className="pointer-events-none absolute inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[450] space-y-1.5 sm:inset-x-4">
+        <div className="flex items-start justify-between gap-2">
+          {/* Compact ALAB Venue Pill */}
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close map"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-400/45 bg-[#041034]/90 text-white shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80"
+            onClick={handleCenterOnVenue}
+            className="pointer-events-auto flex max-w-[60vw] items-center gap-2 rounded-2xl border border-sky-400/50 bg-[#041034]/88 px-2.5 py-1.5 text-left shadow-xl backdrop-blur-md transition hover:border-sky-300 sm:max-w-sm sm:px-3 sm:py-2"
           >
-            <CloseIcon className="h-4 w-4" />
+            <Image src={alabCrest} alt="ALAB FC" className="h-6 w-auto shrink-0 object-contain sm:h-7" />
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-xs font-extrabold text-white sm:text-sm">{displayName}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {route && (
+                  <span className="truncate text-[10.5px] font-bold text-emerald-300">
+                    {formatRouteDuration(route.durationSeconds)} • {formatRouteDistance(route.distanceMeters)}
+                  </span>
+                )}
+                {gpsAccuracy !== null && gpsAccuracy <= 200 && (
+                  <span className="rounded bg-emerald-500/20 px-1 text-[9.5px] font-bold text-emerald-200">
+                    GPS ±{gpsAccuracy}m
+                  </span>
+                )}
+              </div>
+            </div>
           </button>
+
+          {/* Street / Satellite + Close Button */}
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+            <div className="inline-flex rounded-xl border border-sky-400/45 bg-[#041034]/90 p-0.5 text-[11px] font-bold shadow-xl backdrop-blur-md sm:p-1">
+              <button
+                type="button"
+                onClick={() => setMapStyle("street")}
+                className={`rounded-lg px-2 py-1 transition sm:px-2.5 ${
+                  mapStyle === "street"
+                    ? "bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.5)]"
+                    : "text-blue-200 hover:text-white"
+                }`}
+              >
+                Street
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapStyle("satellite")}
+                className={`rounded-lg px-2 py-1 transition sm:px-2.5 ${
+                  mapStyle === "satellite"
+                    ? "bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.5)]"
+                    : "text-blue-200 hover:text-white"
+                }`}
+              >
+                Satellite
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close map"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-400/45 bg-[#041034]/90 text-white shadow-xl backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/80"
+            >
+              <CloseIcon className="h-4 w-4" />
+            </button>
+          </div>
         </div>
+
+        {/* Helpful Floating Hint when GPS is coarse OR in "Set Start" tap mode */}
+        {pickingStart ? (
+          <div className="pointer-events-auto inline-flex items-center gap-2 rounded-xl border border-sky-300/70 bg-[#041034]/95 px-3 py-1.5 text-[11px] font-bold text-sky-100 shadow-xl backdrop-blur-md">
+            <span>Tap your real location on the map</span>
+            <button
+              type="button"
+              onClick={() => setPickingStart(false)}
+              className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-white hover:bg-white/20"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : gpsWarning ? (
+          <div className="pointer-events-auto inline-flex max-w-md items-center gap-2 rounded-xl border border-amber-400/50 bg-[#041034]/92 px-3 py-1.5 text-[11px] font-semibold text-amber-200 shadow-xl backdrop-blur-md">
+            <span>{gpsWarning}</span>
+          </div>
+        ) : null}
       </div>
 
       {/* Floating Turn-by-Turn Steps Sheet (Only when user taps Steps) */}
@@ -540,6 +681,20 @@ function VenueMapNavigatorFullscreen({
           <MapPinIcon className="h-3.5 w-3.5" />
           {liveTracking ? "GPS On" : "Live GPS"}
         </button>
+
+        {destCoords && (
+          <button
+            type="button"
+            onClick={() => setPickingStart((v) => !v)}
+            className={`pointer-events-auto rounded-xl border px-3 py-2 text-[11px] font-bold shadow-xl backdrop-blur-md transition ${
+              pickingStart
+                ? "border-amber-300 bg-amber-500 text-slate-950"
+                : "border-sky-400/50 bg-[#041034]/90 text-sky-100 hover:border-sky-300 hover:bg-blue-700/80 hover:text-white"
+            }`}
+          >
+            {pickingStart ? "Tap Map..." : "Set Start"}
+          </button>
+        )}
 
         {destCoords && (
           <button
