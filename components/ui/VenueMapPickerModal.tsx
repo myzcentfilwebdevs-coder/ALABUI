@@ -193,16 +193,12 @@ function VenueMapPickerFullscreen({
       L.control.zoom({ position: "bottomright" }).addTo(map);
 
       const streetLayer = L.tileLayer(
-        "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
-        {
-          subdomains: "abcd",
-          maxZoom: 20,
-        }
-      );
-      const esriStreetFallback = L.tileLayer(
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
         { maxZoom: 19 }
       );
+      const osmFallback = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+      });
       let streetErrors = 0;
       let switchedToFallback = false;
       streetLayer.on("tileerror", () => {
@@ -210,8 +206,8 @@ function VenueMapPickerFullscreen({
         if (streetErrors >= 3 && !switchedToFallback && map.hasLayer(streetLayer)) {
           switchedToFallback = true;
           map.removeLayer(streetLayer);
-          esriStreetFallback.addTo(map);
-          streetLayerRef.current = esriStreetFallback;
+          osmFallback.addTo(map);
+          streetLayerRef.current = osmFallback;
         }
       });
       const satLayer = L.tileLayer(
