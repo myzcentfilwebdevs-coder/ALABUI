@@ -72,6 +72,10 @@ const STATUS_META: Record<
 
 const DEFAULT_DIVISIONS = ["U-8", "U-10", "U-12", "U-14", "U-16", "U-18", "Senior"];
 
+function normalizeDivisionKey(val: string): string {
+  return val.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 function formatLongDate(iso: string): string {
   const parts = iso.split("-").map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return iso;
@@ -351,6 +355,16 @@ export default function AttendanceManager({
       setViewMode("daily");
       setDraftViewMode("daily");
       setActiveSessionId(nextSessionId);
+      setSelectedIds(new Set());
+      setPage(1);
+      if (
+        sessCategories.length > 0 &&
+        teamFilter !== "all" &&
+        !sessCategories.some((c) => normalizeDivisionKey(c) === normalizeDivisionKey(teamFilter))
+      ) {
+        setTeamFilter("all");
+        setDraftTeam("all");
+      }
       setToast({
         type: "success",
         message: editingSession
@@ -400,9 +414,43 @@ export default function AttendanceManager({
     setMarkModalOpen(true);
   }
 
+  const activeSession = useMemo(() => {
+    if (viewMode !== "daily" || daySessions.length === 0) return null;
+    return (
+      (activeSessionId !== null
+        ? daySessions.find((s) => s.id === activeSessionId)
+        : null) ??
+      daySessions[0] ??
+      null
+    );
+  }, [viewMode, daySessions, activeSessionId]);
+
+  const activeSessionCategories = useMemo(() => {
+    if (!activeSession) return [] as string[];
+    const raw =
+      activeSession.age_categories.length > 0
+        ? activeSession.age_categories
+        : activeSession.age_category
+        ? activeSession.age_category
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+    return raw.filter((c) => !/^all(\s+divisions?)?$/i.test(c));
+  }, [activeSession]);
+
+  // Only players belonging to the active session's age categories (if specified)
+  const sessionDailyPlayers = useMemo(() => {
+    const raw = daily?.players ?? [];
+    if (activeSessionCategories.length === 0) return raw;
+    const allowed = new Set(activeSessionCategories.map(normalizeDivisionKey));
+    return raw.filter((p) => allowed.has(normalizeDivisionKey(p.age_category)));
+  }, [daily?.players, activeSessionCategories]);
+
   function openMarkNewModal() {
     setEditingPlayer(null);
-    const firstUnmarked = daily?.players.find((p) => !p.status) ?? daily?.players[0];
+    const eligible = sessionDailyPlayers;
+    const firstUnmarked = eligible.find((p) => !p.status) ?? eligible[0];
     setModalPlayerId(firstUnmarked?.player_user_id ?? 0);
     setModalDate(date);
     setModalStatus("Present");
@@ -413,7 +461,7 @@ export default function AttendanceManager({
   // Normalized rows for the table (works smoothly for both Daily & All History!)
   const allRows = useMemo(() => {
     if (viewMode === "daily") {
-      return (daily?.players ?? []).map((p) => ({
+      return sessionDailyPlayers.map((p) => ({
         player_user_id: p.player_user_id,
         first_name: p.first_name,
         last_name: p.last_name,
@@ -444,7 +492,7 @@ export default function AttendanceManager({
       total_sessions: p.summary.total,
       rawDaily: null as DailyAttendancePlayer | null,
     }));
-  }, [viewMode, daily?.players, allHistory?.players]);
+  }, [viewMode, sessionDailyPlayers, allHistory?.players]);
 
   const divisionOptions = useMemo(() => {
     const set = new Set<string>(DEFAULT_DIVISIONS);
@@ -454,10 +502,22 @@ export default function AttendanceManager({
     return Array.from(set);
   }, [allRows]);
 
+  const visibleDivisionFilterOptions = useMemo(() => {
+    if (viewMode === "daily" && activeSessionCategories.length > 0) {
+      return activeSessionCategories;
+    }
+    return divisionOptions;
+  }, [viewMode, activeSessionCategories, divisionOptions]);
+
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allRows.filter((row) => {
-      if (teamFilter !== "all" && row.age_category !== teamFilter) return false;
+      if (
+        teamFilter !== "all" &&
+        normalizeDivisionKey(row.age_category) !== normalizeDivisionKey(teamFilter)
+      ) {
+        return false;
+      }
       if (statusFilter === "unmarked" && row.status !== "") return false;
       if (statusFilter !== "all" && statusFilter !== "unmarked" && row.status !== statusFilter) {
         return false;
@@ -482,10 +542,17 @@ export default function AttendanceManager({
   // Live summary numbers
   const stats = useMemo(() => {
     if (viewMode === "daily" && daily) {
-      const total = daily.summary.total_players;
-      const present = daily.summary.present;
-      const absent = daily.summary.absent;
-      const unmarked = daily.summary.unmarked;
+      const scopedBySession = activeSessionCategories.length > 0;
+      const total = scopedBySession ? sessionDailyPlayers.length : daily.summary.total_players;
+      const present = scopedBySession
+        ? sessionDailyPlayers.filter((p) => p.status === "Present" || p.attended).length
+        : daily.summary.present;
+      const absent = scopedBySession
+        ? sessionDailyPlayers.filter((p) => p.status === "Absent").length
+        : daily.summary.absent;
+      const unmarked = scopedBySession
+        ? sessionDailyPlayers.filter((p) => !p.status).length
+        : daily.summary.unmarked;
       const presentRate = total > 0 ? Math.round((present / total) * 1000) / 10 : 0;
       const absentRate = total > 0 ? Math.round((absent / total) * 1000) / 10 : 0;
       return {
@@ -516,7 +583,7 @@ export default function AttendanceManager({
       presentRate: avgRate,
       absentRate,
     };
-  }, [viewMode, daily, allHistory]);
+  }, [viewMode, daily, allHistory, activeSessionCategories.length, sessionDailyPlayers]);
 
   function handleApplySidebarFilters() {
     if (draftDate !== date) {
@@ -572,11 +639,15 @@ export default function AttendanceManager({
 
   async function handleBulkMark(status: Exclude<AttendanceStatus, "">) {
     if (!canRecord || selectedIds.size === 0 || saving) return;
-    const records = Array.from(selectedIds).map((id) => ({
-      player_user_id: id,
-      status,
-      remarks: daily?.players.find((p) => p.player_user_id === id)?.remarks ?? "",
-    }));
+    const eligibleById = new Map(sessionDailyPlayers.map((p) => [p.player_user_id, p]));
+    const records = Array.from(selectedIds)
+      .filter((id) => eligibleById.size === 0 || eligibleById.has(id))
+      .map((id) => ({
+        player_user_id: id,
+        status,
+        remarks: eligibleById.get(id)?.remarks ?? "",
+      }));
+    if (records.length === 0) return;
 
     setSaving(true);
     const res = await markBulkDailyAttendance({
@@ -883,6 +954,10 @@ export default function AttendanceManager({
                         setViewMode("daily");
                         setDraftViewMode("daily");
                         setActiveSessionId(sess.id);
+                        setTeamFilter("all");
+                        setDraftTeam("all");
+                        setSelectedIds(new Set());
+                        setPage(1);
                       }}
                       className="min-w-0 flex-1 text-left"
                     >
@@ -1017,13 +1092,20 @@ export default function AttendanceManager({
             {/* Table Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-400/20 px-5 py-4">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <CalendarIcon className="h-4 w-4 text-sky-400" />
                   <h3 className="text-base font-bold text-white">Attendance List</h3>
+                  {viewMode === "daily" && activeSessionCategories.length > 0 && (
+                    <span className="rounded-full border border-sky-400/45 bg-sky-500/20 px-2.5 py-0.5 text-[11px] font-bold text-sky-200">
+                      {activeSessionCategories.join(", ")} Only
+                    </span>
+                  )}
                 </div>
                 <p className="mt-0.5 text-xs text-blue-200/70">
                   {viewMode === "daily"
-                    ? "Manage and update attendance records for today's session."
+                    ? activeSession && activeSessionCategories.length > 0
+                      ? `Showing ${activeSessionCategories.join(", ")} players only for "${activeSession.title}".`
+                      : "Manage and update attendance records for today's session."
                     : "Viewing player attendance rates and history across sessions."}
                 </p>
               </div>
@@ -1055,10 +1137,20 @@ export default function AttendanceManager({
                   leadingIcon={<UsersIcon className="h-3.5 w-3.5" />}
                   className="flex-1 sm:w-36 sm:flex-none"
                   menuMinWidth={155}
-                  options={[
-                    { value: "all", label: "All Teams" },
-                    ...divisionOptions.map((div) => ({ value: div, label: div })),
-                  ]}
+                  options={
+                    viewMode === "daily" && activeSessionCategories.length === 1
+                      ? [{ value: "all", label: `${activeSessionCategories[0]} Only` }]
+                      : [
+                          {
+                            value: "all",
+                            label:
+                              viewMode === "daily" && activeSessionCategories.length > 1
+                                ? "All Session Teams"
+                                : "All Teams",
+                          },
+                          ...visibleDivisionFilterOptions.map((div) => ({ value: div, label: div })),
+                        ]
+                  }
                 />
 
                 <button
@@ -1118,9 +1210,15 @@ export default function AttendanceManager({
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400 ring-1 ring-sky-400/30">
                   <CalendarIcon className="h-6 w-6" />
                 </span>
-                <p className="mt-3 text-sm font-bold text-white">No players found.</p>
+                <p className="mt-3 text-sm font-bold text-white">
+                  {viewMode === "daily" && activeSessionCategories.length > 0
+                    ? `No ${activeSessionCategories.join(", ")} players found.`
+                    : "No players found."}
+                </p>
                 <p className="mt-1 text-xs text-blue-200/70">
-                  {canAddPlayer
+                  {viewMode === "daily" && activeSessionCategories.length > 0
+                    ? `This session is set for ${activeSessionCategories.join(", ")} only.`
+                    : canAddPlayer
                     ? "Add players to your roster to start recording attendance."
                     : "Try adjusting your search or filter settings."}
                 </p>
@@ -1663,7 +1761,16 @@ export default function AttendanceManager({
                     ? `Edit Attendance — ${editingPlayer.first_name} ${editingPlayer.last_name}`
                     : "Mark Player Attendance"}
                 </h3>
-                <p className="text-xs text-blue-200/75">{formatLongDate(modalDate)}</p>
+                <p className="text-xs text-blue-200/75">
+                  {formatLongDate(modalDate)}
+                  {modalDate === date && activeSession
+                    ? ` • ${activeSession.title}${
+                        activeSessionCategories.length > 0
+                          ? ` (${activeSessionCategories.join(", ")})`
+                          : ""
+                      }`
+                    : ""}
+                </p>
               </div>
               <button
                 type="button"
@@ -1698,21 +1805,44 @@ export default function AttendanceManager({
 
               {!editingPlayer && (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Select Player
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-blue-200">
+                      Select Player
+                    </label>
+                    {activeSessionCategories.length > 0 && (
+                      <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-200">
+                        {activeSessionCategories.join(", ")} Only ({sessionDailyPlayers.length})
+                      </span>
+                    )}
+                  </div>
                   <CustomSelect
                     ariaLabel="Select player"
                     value={String(modalPlayerId)}
                     onChange={(val) => setModalPlayerId(Number(val))}
                     leadingIcon={<UsersIcon className="h-4 w-4" />}
-                    placeholder="No players available — add a player first"
-                    disabled={(daily?.players ?? []).length === 0}
+                    searchable
+                    searchPlaceholder="Search player name or jersey #..."
+                    emptyMessage="No matching player in this session"
+                    placeholder={
+                      activeSessionCategories.length > 0
+                        ? `No ${activeSessionCategories.join(", ")} players available`
+                        : "No players available — add a player first"
+                    }
+                    disabled={sessionDailyPlayers.length === 0}
                     className="w-full"
-                    options={(daily?.players ?? []).map((p) => ({
+                    options={sessionDailyPlayers.map((p) => ({
                       value: String(p.player_user_id),
                       label: `${p.jersey_number !== null ? `#${p.jersey_number} ` : ""}${p.first_name} ${p.last_name}`.trim(),
                       sublabel: p.age_category || "ALAB FC",
+                      keywords: [
+                        p.first_name,
+                        p.last_name,
+                        p.age_category,
+                        p.position,
+                        p.jersey_number !== null ? `#${p.jersey_number} ${p.jersey_number}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" "),
                     }))}
                   />
                 </div>
