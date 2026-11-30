@@ -783,20 +783,14 @@ export default function AttendanceManager({
 
       {/* ==================== WEEKDAY / SCHEDULED SESSIONS BAR ==================== */}
       {viewMode === "daily" && !loading && daily && !isTrainingDay && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-[#181533]/85 to-[#061542]/90 px-4 py-3.5 shadow-[0_10px_28px_-12px_rgba(245,158,11,0.35)]">
-          <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/45">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-gradient-to-r from-amber-500/15 via-[#181533]/85 to-[#061542]/90 px-4 py-3 shadow-[0_10px_28px_-12px_rgba(245,158,11,0.35)]">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/45">
               <CalendarIcon className="h-5 w-5" />
             </span>
-            <div>
-              <p className="text-sm font-bold text-amber-100">
-                No Training Scheduled on {formatLongDate(date)}
-              </p>
-              <p className="mt-0.5 text-xs text-blue-100/80">
-                Regular club training is on Saturdays &amp; Sundays. Add a weekday training session
-                first to record attendance for this date.
-              </p>
-            </div>
+            <p className="text-sm font-bold text-amber-100">
+              No Training Scheduled on {formatLongDate(date)}
+            </p>
           </div>
           {canRecord && (
             <button
