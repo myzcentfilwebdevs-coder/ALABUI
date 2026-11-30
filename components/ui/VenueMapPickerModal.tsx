@@ -43,8 +43,8 @@ const DEFAULT_ZOOM = 12;
 function createAlabLogoPinIcon(L: typeof LType) {
   return L.icon({
     iconUrl: ALAB_MAP_PIN_DATA_URI,
-    iconSize: [54, 66],
-    iconAnchor: [27, 64],
+    iconSize: [52, 62],
+    iconAnchor: [26, 61],
     className: "alab-pin-marker",
   });
 }

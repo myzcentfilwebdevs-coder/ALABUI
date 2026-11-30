@@ -224,9 +224,9 @@ input[type="password"]::-ms-clear {
   border-top-color: rgba(56, 189, 248, 0.55) !important;
 }
 .leaflet-container .leaflet-marker-pane img.alab-pin-marker {
-  width: 54px !important;
-  height: 66px !important;
-  max-width: 54px !important;
-  max-height: 66px !important;
-  filter: drop-shadow(0 8px 16px rgba(14, 165, 233, 0.85));
+  width: 52px !important;
+  height: 62px !important;
+  max-width: 52px !important;
+  max-height: 62px !important;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.95)) drop-shadow(0 6px 14px rgba(14, 165, 233, 0.85));
 }
