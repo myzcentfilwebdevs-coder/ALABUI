@@ -62,6 +62,7 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
   const [ageCategoryAuto, setAgeCategoryAuto] = useState(false);
   const [position, setPosition] = useState<string>("Midfielder");
   const [jerseyNumber, setJerseyNumber] = useState<string>("");
+  const [isScholar, setIsScholar] = useState<boolean>(false);
 
   function handleBirthdateChange(nextDate: string) {
     setBirthdate(nextDate);
@@ -175,6 +176,7 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
       age_category: ageCategory,
       position,
       jersey_number: jerseyNum,
+      is_scholar: isScholar,
       ...(chosenParent
         ? {
             parent_user_id: chosenParent.user_id,
@@ -193,6 +195,7 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
       setComputedAge(null);
       setAgeCategoryAuto(false);
       setJerseyNumber("");
+      setIsScholar(false);
       setSelectedParentId("");
       setRelationship("Father");
       onCreated();
@@ -376,6 +379,46 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
                 placeholder="10"
                 className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2.5 text-sm font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
               />
+            </div>
+          </div>
+
+          {/* Player Type: Regular vs Full Scholar */}
+          <div className="space-y-2 rounded-xl border border-blue-400/20 bg-[#030c28]/80 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-blue-100">Player Classification</label>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                  isScholar
+                    ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                    : "border-sky-400/35 bg-sky-500/15 text-sky-200"
+                }`}
+              >
+                {isScholar ? "★ Full Scholar" : "Regular Player"}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setIsScholar(false)}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  !isScholar
+                    ? "border-sky-400 bg-sky-500/20 text-white shadow-[0_0_14px_rgba(56,189,248,0.28)]"
+                    : "border-blue-400/20 bg-[#040f30] text-blue-200/75 hover:border-blue-400/45 hover:text-white"
+                }`}
+              >
+                Regular Player
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsScholar(true)}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  isScholar
+                    ? "border-amber-400 bg-amber-500/20 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.35)]"
+                    : "border-blue-400/20 bg-[#040f30] text-blue-200/75 hover:border-amber-400/45 hover:text-amber-200"
+                }`}
+              >
+                ★ Full Scholar
+              </button>
             </div>
           </div>
 

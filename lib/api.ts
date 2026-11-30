@@ -1372,6 +1372,7 @@ export interface DailyAttendancePlayer {
   first_name: string;
   last_name: string;
   jersey_number: number | null;
+  is_scholar?: boolean;
   age_category: string;
   position: string;
   status: AttendanceStatus;
@@ -1451,9 +1452,23 @@ export interface CreatePlayerPayload {
   age_category: string;
   position: string;
   jersey_number: number;
+  is_scholar?: boolean;
   parent_user_id?: number;
   parent_name?: string;
   relationship?: string;
+}
+
+export interface UpdatePlayerPayload {
+  first_name?: string;
+  middle_name?: string;
+  last_name?: string;
+  birthdate?: string;
+  gender?: string;
+  age_category?: string;
+  position?: string;
+  jersey_number?: number;
+  is_scholar?: boolean;
+  status?: string;
 }
 
 export interface AllHistoryPlayer {
@@ -1461,6 +1476,7 @@ export interface AllHistoryPlayer {
   first_name: string;
   last_name: string;
   jersey_number: number | null;
+  is_scholar?: boolean;
   age_category: string;
   position: string;
   attended_today: boolean;
@@ -1727,6 +1743,7 @@ export async function fetchDailyAttendance(params?: {
       first_name: String(p.first_name ?? ""),
       last_name: String(p.last_name ?? ""),
       jersey_number: jersey !== null && !Number.isNaN(jersey) ? jersey : null,
+      is_scholar: Boolean(p.is_scholar),
       age_category: String(p.age_category ?? ""),
       position: String(p.position ?? ""),
       status,
@@ -2227,6 +2244,7 @@ export async function createPlayer(payload: CreatePlayerPayload) {
       age_category: payload.age_category.trim(),
       position: payload.position.trim(),
       jersey_number: Number(payload.jersey_number),
+      is_scholar: Boolean(payload.is_scholar),
       ...(payload.parent_user_id && payload.parent_user_id > 0
         ? { parent_user_id: payload.parent_user_id }
         : {}),
@@ -2234,6 +2252,24 @@ export async function createPlayer(payload: CreatePlayerPayload) {
       ...(payload.parent_name?.trim() || (payload.parent_user_id && payload.parent_user_id > 0)
         ? { relationship: (payload.relationship ?? "Guardian").trim() || "Guardian" }
         : {}),
+    },
+  });
+}
+
+export async function updatePlayer(playerId: number, payload: UpdatePlayerPayload) {
+  return authRequest<Record<string, unknown>>(`${DASHBOARD_ENDPOINTS.players}/${playerId}`, {
+    method: "PUT",
+    body: {
+      ...(payload.first_name !== undefined ? { first_name: payload.first_name.trim() } : {}),
+      ...(payload.middle_name !== undefined ? { middle_name: payload.middle_name.trim() } : {}),
+      ...(payload.last_name !== undefined ? { last_name: payload.last_name.trim() } : {}),
+      ...(payload.birthdate !== undefined ? { birthdate: payload.birthdate.trim() } : {}),
+      ...(payload.gender !== undefined ? { gender: payload.gender } : {}),
+      ...(payload.age_category !== undefined ? { age_category: payload.age_category.trim() } : {}),
+      ...(payload.position !== undefined ? { position: payload.position.trim() } : {}),
+      ...(payload.jersey_number !== undefined ? { jersey_number: Number(payload.jersey_number) } : {}),
+      ...(payload.is_scholar !== undefined ? { is_scholar: Boolean(payload.is_scholar) } : {}),
+      ...(payload.status !== undefined ? { status: payload.status } : {}),
     },
   });
 }
@@ -2307,6 +2343,7 @@ export async function fetchAllAttendanceHistory(params?: {
       first_name: String(p.first_name ?? ""),
       last_name: String(p.last_name ?? ""),
       jersey_number: jersey !== null && !Number.isNaN(jersey) ? jersey : null,
+      is_scholar: Boolean(p.is_scholar),
       age_category: String(p.age_category ?? ""),
       position: String(p.position ?? ""),
       attended_today:
@@ -2377,6 +2414,7 @@ export interface LinkedPlayer {
   age_category: string;
   position: string;
   jersey_number: number | null;
+  is_scholar: boolean;
   status: string;
 }
 
@@ -2473,6 +2511,9 @@ function normalizeLinkedPlayer(raw: Record<string, unknown>): LinkedPlayer {
   }
 
   const statusStr = String(raw.status ?? nestedProfile.status ?? nestedPlayer.status ?? "").trim();
+  const isScholar = Boolean(
+    raw.is_scholar ?? nestedProfile.is_scholar ?? nestedPlayer.is_scholar ?? false
+  );
 
   return {
     link_id: linkId !== null && !Number.isNaN(linkId) && linkId > 0 ? linkId : null,
@@ -2494,6 +2535,7 @@ function normalizeLinkedPlayer(raw: Record<string, unknown>): LinkedPlayer {
     ),
     position: String(raw.position ?? nestedProfile.position ?? nestedPlayer.position ?? ""),
     jersey_number: jersey !== null && !Number.isNaN(jersey) ? jersey : null,
+    is_scholar: isScholar,
     status: statusStr,
   };
 }
@@ -2587,6 +2629,7 @@ export async function fetchAllPlayersRoster(): Promise<ApiResult<LinkedPlayer[]>
         age_category: p.age_category,
         position: p.position,
         jersey_number: p.jersey_number,
+        is_scholar: Boolean(p.is_scholar),
         status: "",
       })),
     };
