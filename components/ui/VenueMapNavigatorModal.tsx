@@ -126,6 +126,9 @@ function VenueMapNavigatorFullscreen({
 
   useEffect(() => {
     pickingStartRef.current = pickingStart;
+    if (mapContainerRef.current) {
+      mapContainerRef.current.style.cursor = pickingStart ? "crosshair" : "";
+    }
   }, [pickingStart]);
 
   useEffect(() => {
@@ -380,9 +383,10 @@ function VenueMapNavigatorFullscreen({
 
       const streetLayer = L.tileLayer(
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-        { maxZoom: 19 }
+        { maxNativeZoom: 18, maxZoom: 19 }
       );
       const osmFallback = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxNativeZoom: 18,
         maxZoom: 19,
       });
       let streetErrors = 0;
@@ -550,11 +554,8 @@ function VenueMapNavigatorFullscreen({
 
   return (
     <div className="fixed inset-0 z-[85] h-dvh w-screen overflow-hidden bg-[#0b1938]">
-      {/* 100% PURE FULLSCREEN MAP CANVAS */}
-      <div
-        ref={mapContainerRef}
-        className={`h-full w-full ${pickingStart ? "cursor-crosshair" : ""}`}
-      />
+      {/* 100% PURE FULLSCREEN MAP CANVAS — keep className static so React never wipes Leaflet's classes! */}
+      <div ref={mapContainerRef} className="h-full w-full" />
 
       {/* Top Floating Overlay: Compact Venue Pill (Left) + Street/Satellite & Close (Right) */}
       <div className="pointer-events-none absolute inset-x-3 top-[calc(0.75rem+env(safe-area-inset-top))] z-[450] space-y-1.5 sm:inset-x-4">

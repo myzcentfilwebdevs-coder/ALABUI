@@ -194,9 +194,10 @@ function VenueMapPickerFullscreen({
 
       const streetLayer = L.tileLayer(
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-        { maxZoom: 19 }
+        { maxNativeZoom: 18, maxZoom: 19 }
       );
       const osmFallback = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxNativeZoom: 18,
         maxZoom: 19,
       });
       let streetErrors = 0;
