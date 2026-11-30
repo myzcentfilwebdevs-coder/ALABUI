@@ -1237,6 +1237,29 @@ export default function TournamentsManager({
                       New Tournament
                     </button>
                   )}
+
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => openEditTournamentModal(detail)}
+                      className="inline-flex items-center gap-1 rounded-full border border-blue-300/35 bg-[#041138]/80 px-2.5 py-0.5 text-[11px] font-bold text-blue-100 backdrop-blur-md transition hover:border-sky-300 hover:bg-blue-700/60 hover:text-white"
+                    >
+                      <EditIcon className="h-3 w-3" />
+                      Edit
+                    </button>
+                  )}
+
+                  {canDelete && (
+                    <button
+                      type="button"
+                      disabled={busyId === `del-tour-${detail.id}`}
+                      onClick={() => void handleDeleteTournament(detail)}
+                      className="inline-flex items-center gap-1 rounded-full border border-rose-400/45 bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-bold text-rose-200 backdrop-blur-md transition hover:border-rose-300 hover:bg-rose-500/35 hover:text-white disabled:opacity-50"
+                    >
+                      <TrashIcon className="h-3 w-3" />
+                      Delete
+                    </button>
+                  )}
                 </div>
 
                 <h2 className="mt-1.5 break-words text-xl font-extrabold tracking-tight text-white drop-shadow-xs sm:truncate sm:text-3xl">
