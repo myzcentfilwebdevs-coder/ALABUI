@@ -10,7 +10,6 @@ import {
   fetchSOAPreview,
   fetchSOAs,
   fetchSOASettings,
-  generateMonthlySOAs,
   getLocalTodayISO,
   submitSOAPayment,
   updateSOASettings,
@@ -18,13 +17,11 @@ import {
   type LinkedPlayer,
   type PlayerSOAPreview,
   type SOAListResponse,
-  type SOAPreviewResponse,
   type SOARecord,
   type SOASettings,
   type TrainingBillingMode,
 } from "@/lib/api";
 import {
-  CalendarIcon,
   CheckIcon,
   CloseIcon,
   EyeIcon,
@@ -37,6 +34,7 @@ import {
 } from "@/components/icons";
 import CustomSelect from "@/components/ui/CustomSelect";
 import CustomDatePicker from "@/components/ui/CustomDatePicker";
+import CustomMonthPicker from "@/components/ui/CustomMonthPicker";
 import ConfirmModal from "./ConfirmModal";
 
 interface SOAManagerProps {
@@ -158,15 +156,6 @@ export default function SOAManager({
   const [singlePreview, setSinglePreview] = useState<PlayerSOAPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState<boolean>(false);
   const [creating, setCreating] = useState<boolean>(false);
-
-  // Bulk generate modal
-  const [bulkOpen, setBulkOpen] = useState<boolean>(false);
-  const [bulkMonth, setBulkMonth] = useState<string>(currentMonth);
-  const [bulkDueDate, setBulkDueDate] = useState<string>("");
-  const [bulkSkipZero, setBulkSkipZero] = useState<boolean>(false);
-  const [bulkPreview, setBulkPreview] = useState<SOAPreviewResponse | null>(null);
-  const [bulkLoading, setBulkLoading] = useState<boolean>(false);
-  const [generatingBulk, setGeneratingBulk] = useState<boolean>(false);
 
   // Detail & Payment modal
   const [selectedSOA, setSelectedSOA] = useState<SOARecord | null>(null);
@@ -372,52 +361,6 @@ export default function SOAManager({
     }
   }
 
-  const loadBulkPreview = useCallback(async (month: string) => {
-    setBulkLoading(true);
-    const res = await fetchSOAPreview({ month });
-    setBulkLoading(false);
-    if (res.ok && res.data) {
-      setBulkPreview(res.data);
-      setBulkDueDate(res.data.due_date);
-    } else {
-      setBulkPreview(null);
-    }
-  }, []);
-
-  function openBulkModal() {
-    setBulkMonth(currentMonth);
-    setBulkSkipZero(false);
-    setBulkOpen(true);
-    void loadBulkPreview(currentMonth);
-  }
-
-  async function handleBulkGenerate() {
-    setGeneratingBulk(true);
-    const res = await generateMonthlySOAs({
-      month: bulkMonth,
-      due_date: bulkDueDate || undefined,
-      skip_zero_total: bulkSkipZero,
-    });
-    setGeneratingBulk(false);
-
-    if (res.ok) {
-      const count = res.data?.created_count ?? 0;
-      const skipped = res.data?.skipped_existing ?? 0;
-      setBulkOpen(false);
-      setToast({
-        type: "success",
-        message:
-          count > 0
-            ? `Generated ${count} SOA(s)${skipped > 0 ? ` (${skipped} already billed skipped)` : ""}.`
-            : `No new SOAs generated (${skipped} player(s) already billed for this month).`,
-      });
-      await loadAll();
-      if (onDataChanged) onDataChanged();
-    } else {
-      setToast({ type: "error", message: res.message || "Bulk SOA generation failed." });
-    }
-  }
-
   function openDetailModal(soa: SOARecord) {
     setSelectedSOA(soa);
     setPayAmount(soa.balance > 0 ? String(soa.balance) : "");
@@ -566,14 +509,6 @@ export default function SOAManager({
               >
                 <SettingsIcon className="h-4 w-4 text-sky-300" />
                 Fee Settings
-              </button>
-              <button
-                type="button"
-                onClick={openBulkModal}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-3.5 py-2.5 text-xs font-bold text-emerald-100 transition hover:bg-emerald-500/35"
-              >
-                <CalendarIcon className="h-4 w-4 text-emerald-300" />
-                Bulk Generate
               </button>
               <button
                 type="button"
@@ -753,24 +688,17 @@ export default function SOAManager({
             <p className="mt-3 text-sm font-bold text-white">No Statements of Account found</p>
             <p className="mt-1 max-w-sm text-xs text-blue-200/70">
               {canManage
-                ? "Configure your club's training rates in Fee Settings, then use Bulk Generate or Create SOA."
+                ? "Configure your club's training rates in Fee Settings, then create a Statement of Account."
                 : "No billing statements have been issued for your linked children yet."}
             </p>
             {canManage && (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
-                  onClick={openBulkModal}
-                  className="rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-4 py-2 text-xs font-bold text-emerald-100"
-                >
-                  Bulk Generate Monthly SOA
-                </button>
-                <button
-                  type="button"
                   onClick={openCreateModal}
                   className="rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2 text-xs font-bold text-white"
                 >
-                  + Create Single SOA
+                  + Create SOA
                 </button>
               </div>
             )}
@@ -1214,15 +1142,14 @@ export default function SOAManager({
                   <label className="mb-1 block text-xs font-semibold text-blue-200">
                     Billing Month
                   </label>
-                  <input
-                    type="month"
+                  <CustomMonthPicker
+                    ariaLabel="Select billing month"
+                    size="md"
                     value={createMonth}
-                    onChange={(e) => {
-                      const m = e.target.value;
+                    onChange={(m) => {
                       setCreateMonth(m);
                       if (createPlayerId) void loadSinglePreview(Number(createPlayerId), m);
                     }}
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white [color-scheme:dark] focus:border-sky-400 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1427,188 +1354,6 @@ export default function SOAManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== BULK GENERATE MONTHLY SOA MODAL ==================== */}
-      {bulkOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-          <div
-            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
-            onClick={() => setBulkOpen(false)}
-          />
-          <div className="dash-card sidebar-scroll relative z-10 max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-emerald-400/35 p-4 shadow-2xl sm:p-5">
-            <div className="mb-4 flex items-center justify-between border-b border-blue-400/20 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-white">Bulk Generate Monthly SOAs</h3>
-                <p className="text-xs text-blue-200/75">
-                  Preview auto-computed training & tournament fees for all players before generating.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setBulkOpen(false)}
-                className="rounded-lg p-1 text-blue-200 hover:bg-white/10"
-              >
-                <CloseIcon className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="w-full sm:w-auto">
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Billing Month
-                  </label>
-                  <input
-                    type="month"
-                    value={bulkMonth}
-                    onChange={(e) => {
-                      setBulkMonth(e.target.value);
-                      void loadBulkPreview(e.target.value);
-                    }}
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white [color-scheme:dark] focus:border-sky-400 focus:outline-none sm:w-auto"
-                  />
-                </div>
-                <div className="w-full sm:w-auto">
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">Due Date</label>
-                  <CustomDatePicker
-                    ariaLabel="Bulk due date"
-                    size="sm"
-                    value={bulkDueDate}
-                    onChange={(v) => setBulkDueDate(v || "")}
-                  />
-                </div>
-                <label className="flex cursor-pointer items-center gap-2 pb-2 text-xs text-blue-100">
-                  <input
-                    type="checkbox"
-                    checked={bulkSkipZero}
-                    onChange={(e) => setBulkSkipZero(e.target.checked)}
-                    className="h-4 w-4 accent-amber-400"
-                  />
-                  Skip ₱0.00 Full Scholar statements
-                </label>
-              </div>
-
-              {bulkLoading ? (
-                <div className="py-10 text-center text-xs text-blue-200/75">
-                  Calculating player fees for {bulkMonth}...
-                </div>
-              ) : bulkPreview ? (
-                <>
-                  <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
-                    <div className="min-w-0 rounded-xl border border-blue-400/20 bg-[#040f30]/80 p-3">
-                      <p className="text-[10.5px] text-blue-200/70">Players</p>
-                      <p className="truncate text-sm font-extrabold text-white sm:text-base">
-                        {bulkPreview.total_players}
-                      </p>
-                    </div>
-                    <div className="min-w-0 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3">
-                      <p className="text-[10.5px] text-amber-200/80">Full Scholars</p>
-                      <p className="truncate text-sm font-extrabold text-amber-200 sm:text-base">
-                        {bulkPreview.scholar_count}
-                      </p>
-                    </div>
-                    <div className="min-w-0 rounded-xl border border-blue-400/20 bg-[#040f30]/80 p-3">
-                      <p className="text-[10.5px] text-blue-200/70">Already Billed</p>
-                      <p className="truncate text-sm font-extrabold text-sky-300 sm:text-base">
-                        {bulkPreview.already_billed_count}
-                      </p>
-                    </div>
-                    <div className="min-w-0 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3">
-                      <p className="text-[10.5px] text-emerald-200/80">Est. New Billing</p>
-                      <p className="truncate text-sm font-extrabold text-emerald-300 sm:text-base">
-                        {formatPeso(bulkPreview.estimated_total)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="max-h-72 overflow-auto sidebar-scroll rounded-xl border border-blue-400/20">
-                    <table className="w-full min-w-[520px] text-left text-xs">
-                      <thead className="sticky top-0 bg-[#06184c] text-[10.5px] uppercase text-blue-200/75">
-                        <tr>
-                          <th className="px-3 py-2">Player</th>
-                          <th className="px-3 py-2 whitespace-nowrap">Training</th>
-                          <th className="px-3 py-2 whitespace-nowrap">Tournaments</th>
-                          <th className="px-3 py-2 text-right whitespace-nowrap">Total</th>
-                          <th className="px-3 py-2 text-right whitespace-nowrap">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-blue-400/10">
-                        {bulkPreview.previews.map((p) => (
-                          <tr key={p.player_id} className="bg-[#040f30]/60">
-                            <td className="px-3 py-2">
-                              <span className="font-bold text-white">{p.player_name}</span>
-                              {p.is_scholar && (
-                                <span className="ml-1.5 rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
-                                  ★ Scholar
-                                </span>
-                              )}
-                              <span className="block text-[10px] text-blue-200/65">
-                                {p.age_category} • {p.present_sessions} present session(s)
-                              </span>
-                            </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
-                              {p.training_waived ? (
-                                <span className="font-bold text-amber-200">Waived (₱0)</span>
-                              ) : (
-                                formatPeso(p.training_fee)
-                              )}
-                            </td>
-                            <td className="px-3 py-2 whitespace-nowrap">
-                              {p.tournament_fees_total > 0 ? (
-                                <span className="font-semibold text-sky-200">
-                                  {formatPeso(p.tournament_fees_total)}
-                                </span>
-                              ) : (
-                                <span className="text-blue-300/50">—</span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-right font-bold text-white whitespace-nowrap">
-                              {formatPeso(p.total_amount)}
-                            </td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap">
-                              {p.existing_soa_id ? (
-                                <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-200">
-                                  Already Billed
-                                </span>
-                              ) : bulkSkipZero && p.total_amount <= 0 ? (
-                                <span className="rounded-full border border-slate-500/40 bg-slate-800/60 px-2 py-0.5 text-[10px] text-slate-300">
-                                  Will Skip (₱0)
-                                </span>
-                              ) : (
-                                <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                                  Will Create
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              ) : null}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setBulkOpen(false)}
-                  className="rounded-xl border border-blue-400/25 px-4 py-2 text-xs font-semibold text-blue-200"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={generatingBulk || bulkLoading}
-                  onClick={() => void handleBulkGenerate()}
-                  className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-5 py-2 text-xs font-bold text-white disabled:opacity-50"
-                >
-                  {generatingBulk ? "Generating..." : "Generate Monthly SOAs"}
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}
