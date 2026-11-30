@@ -20,6 +20,31 @@ const POSITIONS = ["Forward", "Midfielder", "Defender", "Goalkeeper"] as const;
 const GENDERS = ["Male", "Female"] as const;
 const RELATIONSHIPS = ["Father", "Mother", "Guardian", "Relative"] as const;
 
+function computeAgeFromBirthdate(birthdateISO: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthdateISO.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const now = new Date();
+  let age = now.getFullYear() - year;
+  const mDiff = now.getMonth() + 1 - month;
+  if (mDiff < 0 || (mDiff === 0 && now.getDate() < day)) {
+    age -= 1;
+  }
+  return age >= 0 ? age : null;
+}
+
+function getAgeCategoryForAge(age: number): (typeof AGE_CATEGORIES)[number] {
+  if (age <= 8) return "U-8";
+  if (age <= 10) return "U-10";
+  if (age <= 12) return "U-12";
+  if (age <= 14) return "U-14";
+  if (age <= 16) return "U-16";
+  if (age <= 18) return "U-18";
+  return "Senior";
+}
+
 interface AddPlayerModalProps {
   open: boolean;
   onClose: () => void;
@@ -31,10 +56,29 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
   const [middleName, setMiddleName] = useState("");
   const [lastName, setLastName] = useState("");
   const [birthdate, setBirthdate] = useState("");
+  const [computedAge, setComputedAge] = useState<number | null>(null);
   const [gender, setGender] = useState<string>("Male");
   const [ageCategory, setAgeCategory] = useState<string>("U-12");
+  const [ageCategoryAuto, setAgeCategoryAuto] = useState(false);
   const [position, setPosition] = useState<string>("Midfielder");
   const [jerseyNumber, setJerseyNumber] = useState<string>("");
+
+  function handleBirthdateChange(nextDate: string) {
+    setBirthdate(nextDate);
+    if (!nextDate.trim()) {
+      setComputedAge(null);
+      setAgeCategoryAuto(false);
+      return;
+    }
+    const age = computeAgeFromBirthdate(nextDate);
+    setComputedAge(age);
+    if (age !== null) {
+      setAgeCategory(getAgeCategoryForAge(age));
+      setAgeCategoryAuto(true);
+    } else {
+      setAgeCategoryAuto(false);
+    }
+  }
 
   // Optional immediate parent link
   const [parents, setParents] = useState<ParentOption[]>([]);
@@ -106,6 +150,11 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
       return;
     }
 
+    if (birthdate.trim() && computeAgeFromBirthdate(birthdate) === null) {
+      setError({ message: "Birthdate cannot be in the future." });
+      return;
+    }
+
     const jerseyNum = Number(jerseyNumber);
     if (!jerseyNumber.trim() || !Number.isInteger(jerseyNum) || jerseyNum < 0 || jerseyNum > 99) {
       setError({ message: "Enter a valid jersey number (0–99)." });
@@ -141,6 +190,8 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
       setMiddleName("");
       setLastName("");
       setBirthdate("");
+      setComputedAge(null);
+      setAgeCategoryAuto(false);
       setJerseyNumber("");
       setSelectedParentId("");
       setRelationship("Father");
@@ -243,15 +294,26 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
           {/* Birthdate + Gender */}
           <div className="grid gap-3.5 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-blue-200">
-                <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
-                Birthdate
-              </label>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-blue-200">
+                  <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
+                  Birthdate
+                </label>
+                {computedAge !== null ? (
+                  <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-200">
+                    {computedAge} {computedAge === 1 ? "yr" : "yrs"} old
+                  </span>
+                ) : birthdate.trim() ? (
+                  <span className="text-[10px] font-semibold text-amber-300">
+                    Future date invalid
+                  </span>
+                ) : null}
+              </div>
               <CustomDatePicker
                 ariaLabel="Player birthdate"
                 size="md"
                 value={birthdate}
-                onChange={setBirthdate}
+                onChange={handleBirthdateChange}
                 placeholder="Select birthdate..."
               />
             </div>
@@ -271,11 +333,21 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
           {/* Age Category + Position + Jersey Number */}
           <div className="grid gap-3.5 sm:grid-cols-3">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-blue-200">Age Category</label>
+              <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                <label className="block text-xs font-semibold text-blue-200">Age Category</label>
+                {ageCategoryAuto && (
+                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-200">
+                    Auto
+                  </span>
+                )}
+              </div>
               <CustomSelect
                 ariaLabel="Age Category"
                 value={ageCategory}
-                onChange={setAgeCategory}
+                onChange={(val) => {
+                  setAgeCategory(val);
+                  setAgeCategoryAuto(false);
+                }}
                 options={AGE_CATEGORIES.map((cat) => ({ value: cat, label: cat }))}
                 size="md"
                 className="w-full"
