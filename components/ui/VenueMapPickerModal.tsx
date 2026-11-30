@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import "leaflet/dist/leaflet.css";
 import type LType from "leaflet";
 import {
@@ -13,27 +14,10 @@ import {
   extractCoordsFromText,
   formatVenueLocation,
   parseVenueLocation,
+  reverseGeocodeCoords,
+  searchMapPlaces,
+  type MapSearchPlace,
 } from "@/lib/venueLocation";
-
-interface NominatimResult {
-  place_id: number;
-  display_name: string;
-  name?: string;
-  lat: string;
-  lon: string;
-  address?: {
-    amenity?: string;
-    leisure?: string;
-    building?: string;
-    road?: string;
-    suburb?: string;
-    city?: string;
-    town?: string;
-    municipality?: string;
-    province?: string;
-    state?: string;
-  };
-}
 
 export interface VenueSelectionResult {
   name: string;
@@ -54,28 +38,12 @@ interface VenueMapPickerModalProps {
 const DEFAULT_CENTER: [number, number] = [14.5547, 121.0244];
 const DEFAULT_ZOOM = 12;
 
-function buildFriendlyPlaceLabel(item: NominatimResult): string {
-  const addr = item.address;
-  const primary =
-    item.name?.trim() ||
-    addr?.leisure ||
-    addr?.amenity ||
-    addr?.building ||
-    item.display_name.split(",")[0]?.trim() ||
-    "Pinned Venue";
-  const locality = addr?.city || addr?.town || addr?.municipality || addr?.suburb || "";
-  if (locality && !primary.toLowerCase().includes(locality.toLowerCase())) {
-    return `${primary}, ${locality}`;
-  }
-  return primary;
-}
-
 function createAlabPinIcon(L: typeof LType) {
   return L.divIcon({
     className: "alab-map-pin-wrapper",
     html: `
-      <div style="position:relative;width:38px;height:48px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 6px 14px rgba(14,165,233,0.75));">
-        <svg width="38" height="48" viewBox="0 0 38 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <div style="position:relative;width:40px;height:50px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 6px 14px rgba(14,165,233,0.8));">
+        <svg width="40" height="50" viewBox="0 0 38 48" fill="none" xmlns="http://www.w3.org/2000/svg">
           <path d="M19 2C9.611 2 2 9.611 2 19C2 31.25 19 46 19 46C19 46 36 31.25 36 19C36 9.611 28.389 2 19 2Z" fill="url(#alabPinGrad)" stroke="#E0F2FE" stroke-width="2.5"/>
           <circle cx="19" cy="18.5" r="7" fill="#FFFFFF"/>
           <circle cx="19" cy="18.5" r="3.4" fill="#1D4ED8"/>
@@ -88,8 +56,8 @@ function createAlabPinIcon(L: typeof LType) {
         </svg>
       </div>
     `,
-    iconSize: [38, 48],
-    iconAnchor: [19, 46],
+    iconSize: [40, 50],
+    iconAnchor: [20, 48],
   });
 }
 
@@ -100,14 +68,15 @@ export default function VenueMapPickerModal({
   onClose,
   onConfirm,
 }: VenueMapPickerModalProps) {
-  if (!open) return null;
-  return (
+  if (!open || typeof document === "undefined") return null;
+  return createPortal(
     <VenueMapPickerDialog
       initialValue={initialValue}
       title={title}
       onClose={onClose}
       onConfirm={onConfirm}
-    />
+    />,
+    document.body
   );
 }
 
@@ -142,7 +111,7 @@ function VenueMapPickerDialog({
   const [mapStyle, setMapStyle] = useState<"street" | "satellite">("street");
 
   const [searchQuery, setSearchQuery] = useState(initialParsed.name);
-  const [searchResults, setSearchResults] = useState<NominatimResult[]>([]);
+  const [searchResults, setSearchResults] = useState<MapSearchPlace[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
@@ -154,22 +123,12 @@ function VenueMapPickerDialog({
 
   const initialCoordsRef = useRef(coords);
 
-  async function reverseGeocode(lat: number, lng: number, fillNameIfEmpty: boolean) {
-    try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat=${lat}&lon=${lng}`,
-        { headers: { Accept: "application/json" } }
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as NominatimResult;
-      if (data?.display_name) {
-        setDetectedAddress(data.display_name);
-        if (fillNameIfEmpty && !venueNameRef.current.trim()) {
-          setVenueName(buildFriendlyPlaceLabel(data));
-        }
-      }
-    } catch {
-      // Non-fatal: exact coordinates still work cleanly without reverse-geocoded address
+  async function lookupAddress(lat: number, lng: number, fillNameIfEmpty: boolean) {
+    const info = await reverseGeocodeCoords(lat, lng);
+    if (!info) return;
+    setDetectedAddress(info.address);
+    if (fillNameIfEmpty && !venueNameRef.current.trim()) {
+      setVenueName(info.label);
     }
   }
 
@@ -191,7 +150,7 @@ function VenueMapPickerDialog({
       marker.on("dragend", () => {
         const pos = marker.getLatLng();
         setCoords({ lat: pos.lat, lng: pos.lng });
-        void reverseGeocode(pos.lat, pos.lng, true);
+        void lookupAddress(pos.lat, pos.lng, true);
       });
 
       markerRef.current = marker;
@@ -204,13 +163,14 @@ function VenueMapPickerDialog({
     }
 
     if (shouldReverse) {
-      void reverseGeocode(lat, lng, true);
+      void lookupAddress(lat, lng, true);
     }
   }
 
-  // Mount Leaflet map once on dialog open
+  // Mount Leaflet map once when modal opens
   useEffect(() => {
     let cancelled = false;
+    let resizeObs: ResizeObserver | null = null;
 
     async function initMap() {
       const L = await import("leaflet");
@@ -270,7 +230,7 @@ function VenueMapPickerDialog({
         marker.on("dragend", () => {
           const pos = marker.getLatLng();
           setCoords({ lat: pos.lat, lng: pos.lng });
-          void reverseGeocode(pos.lat, pos.lng, true);
+          void lookupAddress(pos.lat, pos.lng, true);
         });
         markerRef.current = marker;
       };
@@ -283,18 +243,26 @@ function VenueMapPickerDialog({
         const { lat, lng } = ev.latlng;
         setCoords({ lat, lng });
         bindMarker(lat, lng);
-        void reverseGeocode(lat, lng, true);
+        void lookupAddress(lat, lng, true);
       });
+
+      if (typeof ResizeObserver !== "undefined" && mapContainerRef.current) {
+        resizeObs = new ResizeObserver(() => {
+          if (!cancelled) map.invalidateSize();
+        });
+        resizeObs.observe(mapContainerRef.current);
+      }
 
       window.setTimeout(() => {
         if (!cancelled) map.invalidateSize();
-      }, 150);
+      }, 120);
     }
 
     void initMap();
 
     return () => {
       cancelled = true;
+      resizeObs?.disconnect();
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -306,7 +274,7 @@ function VenueMapPickerDialog({
     };
   }, []);
 
-  // Switch between Street and Satellite tiles
+  // Switch Street / Satellite layers
   useEffect(() => {
     const map = mapInstanceRef.current;
     const street = streetLayerRef.current;
@@ -340,54 +308,23 @@ function VenueMapPickerDialog({
     }
 
     setSearching(true);
-    try {
-      const fetchNominatim = async (countryBias: boolean) => {
-        const params = new URLSearchParams({
-          format: "json",
-          addressdetails: "1",
-          limit: "6",
-          q,
-        });
-        if (countryBias) params.set("countrycodes", "ph");
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?${params.toString()}`,
-          { headers: { Accept: "application/json" } }
-        );
-        if (!res.ok) return [] as NominatimResult[];
-        return (await res.json()) as NominatimResult[];
-      };
+    const list = await searchMapPlaces(q);
+    setSearching(false);
 
-      let list = await fetchNominatim(true);
-      if (list.length === 0) {
-        list = await fetchNominatim(false);
-      }
-
-      setSearchResults(list);
-      if (list.length === 0) {
-        setSearchError(
-          "No place found. Try a nearby landmark/city, paste a Google Maps link, or click directly on the map."
-        );
-      }
-    } catch {
+    setSearchResults(list);
+    if (list.length === 0) {
       setSearchError(
-        "Unable to search right now. You can still click directly on the map or paste coordinates."
+        "No matching place found. Try a nearby city/landmark, or zoom & click directly on the map."
       );
-    } finally {
-      setSearching(false);
     }
   }
 
-  function handleSelectSearchResult(item: NominatimResult) {
-    const lat = Number(item.lat);
-    const lng = Number(item.lon);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-
-    const friendly = buildFriendlyPlaceLabel(item);
-    setVenueName(friendly);
-    setDetectedAddress(item.display_name);
+  function handleSelectSearchResult(item: MapSearchPlace) {
+    setVenueName(item.label);
+    setDetectedAddress(item.address);
     setSearchResults([]);
     setSearchError(null);
-    placePin(lat, lng, 17, false);
+    placePin(item.lat, item.lng, 17, false);
   }
 
   function handleUseMyLocation() {
@@ -404,7 +341,7 @@ function VenueMapPickerDialog({
       },
       () => {
         setLocatingGps(false);
-        setSearchError("Location permission denied. Search for the venue or click directly on the map.");
+        setSearchError("Location permission denied. Search or click directly on the map.");
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -412,7 +349,7 @@ function VenueMapPickerDialog({
 
   function handleConfirmSelection() {
     if (!coords) {
-      setSearchError("Click on the map or pick a search result to set the exact pin first.");
+      setSearchError("Tap anywhere on the map or select a place to drop the exact pin first.");
       return;
     }
     const cleanName = venueName.trim() || `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`;
@@ -425,12 +362,8 @@ function VenueMapPickerDialog({
     onClose();
   }
 
-  const previewParsed = coords
-    ? parseVenueLocation(formatVenueLocation(venueName || "Pinned Venue", coords.lat, coords.lng))
-    : null;
-
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-2.5 sm:p-4">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-2.5 sm:p-4">
       <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs" onClick={onClose} />
 
       <div className="dash-card relative z-10 flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-sky-400/45 shadow-[0_24px_64px_rgba(2,8,28,0.95)]">
@@ -443,7 +376,7 @@ function VenueMapPickerDialog({
             <div>
               <h3 className="text-sm font-extrabold text-white sm:text-base">{title}</h3>
               <p className="text-[11px] text-blue-200/80">
-                Search a place, paste a Google Maps link, or click &amp; drag the pin to the exact field.
+                Search a place or click &amp; drag the pin to the exact field inside ALAB FC Map.
               </p>
             </div>
           </div>
@@ -457,123 +390,124 @@ function VenueMapPickerDialog({
           </button>
         </div>
 
-        {/* Search & GPS Controls */}
-        <div className="shrink-0 space-y-2 border-b border-blue-400/20 bg-[#041034]/95 px-4 py-3 sm:px-5">
-          <form onSubmit={handleSearchPlaces} className="flex flex-wrap gap-2">
-            <div className="relative min-w-[210px] flex-1">
-              <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-300/80" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search venue (e.g. Vermosa Sports Hub) or paste Google Maps link..."
-                className="w-full rounded-xl border border-sky-400/35 bg-[#030b26] py-2 pl-9 pr-8 text-xs text-white placeholder:text-blue-300/50 focus:border-sky-300 focus:outline-none sm:text-sm"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setSearchResults([]);
-                    setSearchError(null);
-                  }}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-blue-300/70 hover:text-white"
-                >
-                  <CloseIcon className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+        {/* Body (scrollable on very small screens while map keeps explicit crisp height!) */}
+        <div className="sidebar-scroll flex-1 overflow-y-auto">
+          {/* Search & GPS Controls */}
+          <div className="space-y-2 border-b border-blue-400/20 bg-[#041034]/95 px-4 py-3 sm:px-5">
+            <form onSubmit={handleSearchPlaces} className="flex flex-wrap gap-2">
+              <div className="relative min-w-[210px] flex-1">
+                <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-300/80" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search place (e.g. Vermosa Sports Hub, Biñan Stadium, Alabang)..."
+                  className="w-full rounded-xl border border-sky-400/35 bg-[#030b26] py-2 pl-9 pr-8 text-xs text-white placeholder:text-blue-300/50 focus:border-sky-300 focus:outline-none sm:text-sm"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSearchResults([]);
+                      setSearchError(null);
+                    }}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-blue-300/70 hover:text-white"
+                  >
+                    <CloseIcon className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
 
-            <button
-              type="submit"
-              disabled={searching || !searchQuery.trim()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2 text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.45)] transition hover:from-blue-500 hover:to-sky-400 disabled:opacity-50"
-            >
-              <SearchIcon className="h-3.5 w-3.5" />
-              {searching ? "Searching..." : "Search Map"}
-            </button>
+              <button
+                type="submit"
+                disabled={searching || !searchQuery.trim()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-4 py-2 text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.45)] transition hover:from-blue-500 hover:to-sky-400 disabled:opacity-50"
+              >
+                <SearchIcon className="h-3.5 w-3.5" />
+                {searching ? "Searching..." : "Search Map"}
+              </button>
 
-            <button
-              type="button"
-              onClick={handleUseMyLocation}
-              disabled={locatingGps}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#06184c] px-3 py-2 text-xs font-bold text-sky-200 transition hover:border-sky-300 hover:bg-blue-800/50 hover:text-white disabled:opacity-50"
-            >
-              <MapPinIcon className="h-3.5 w-3.5 text-sky-400" />
-              {locatingGps ? "Locating..." : "My Location"}
-            </button>
-          </form>
+              <button
+                type="button"
+                onClick={handleUseMyLocation}
+                disabled={locatingGps}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-[#06184c] px-3 py-2 text-xs font-bold text-sky-200 transition hover:border-sky-300 hover:bg-blue-800/50 hover:text-white disabled:opacity-50"
+              >
+                <MapPinIcon className="h-3.5 w-3.5 text-sky-400" />
+                {locatingGps ? "Locating..." : "My Location"}
+              </button>
+            </form>
 
-          {searchError && (
-            <p className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-medium text-amber-200">
-              {searchError}
-            </p>
-          )}
+            {searchError && (
+              <p className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-medium text-amber-200">
+                {searchError}
+              </p>
+            )}
 
-          {searchResults.length > 0 && (
-            <div className="sidebar-scroll max-h-40 space-y-1 overflow-y-auto rounded-xl border border-sky-400/35 bg-[#030c29] p-1.5 shadow-xl">
-              {searchResults.map((item) => (
-                <button
-                  key={item.place_id}
-                  type="button"
-                  onClick={() => handleSelectSearchResult(item)}
-                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-blue-600/30"
-                >
-                  <MapPinIcon className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-white">
-                      {buildFriendlyPlaceLabel(item)}
-                    </p>
-                    <p className="truncate text-[10.5px] text-blue-200/70">{item.display_name}</p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Interactive Leaflet Map Canvas */}
-        <div className="relative h-[300px] w-full flex-1 bg-[#030b24] sm:h-[360px]">
-          <div ref={mapContainerRef} className="h-full w-full" />
-
-          {/* Street / Satellite Switcher */}
-          <div className="pointer-events-auto absolute right-3 top-3 z-[400] inline-flex rounded-xl border border-sky-400/45 bg-[#041034]/90 p-1 text-[11px] font-bold shadow-lg backdrop-blur-md">
-            <button
-              type="button"
-              onClick={() => setMapStyle("street")}
-              className={`rounded-lg px-2.5 py-1 transition ${
-                mapStyle === "street"
-                  ? "bg-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]"
-                  : "text-blue-200 hover:text-white"
-              }`}
-            >
-              Street
-            </button>
-            <button
-              type="button"
-              onClick={() => setMapStyle("satellite")}
-              className={`rounded-lg px-2.5 py-1 transition ${
-                mapStyle === "satellite"
-                  ? "bg-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]"
-                  : "text-blue-200 hover:text-white"
-              }`}
-            >
-              Satellite
-            </button>
+            {searchResults.length > 0 && (
+              <div className="sidebar-scroll max-h-44 space-y-1 overflow-y-auto rounded-xl border border-sky-400/35 bg-[#030c29] p-1.5 shadow-xl">
+                {searchResults.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectSearchResult(item)}
+                    className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-blue-600/30"
+                  >
+                    <MapPinIcon className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-white">{item.label}</p>
+                      <p className="truncate text-[10.5px] text-blue-200/70">{item.address}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          {!coords && (
-            <div className="pointer-events-none absolute bottom-3 left-1/2 z-[400] -translate-x-1/2 rounded-full border border-sky-400/50 bg-[#041034]/92 px-3.5 py-1.5 text-[11px] font-bold text-sky-100 shadow-lg backdrop-blur-md">
-              Tap anywhere on the map to drop the exact venue pin
+          {/* Explicit Fixed-Height Interactive Leaflet Map Canvas */}
+          <div className="relative h-[340px] w-full shrink-0 bg-[#0b1938] sm:h-[400px]">
+            <div ref={mapContainerRef} className="h-full w-full" />
+
+            {/* Street / Satellite Switcher */}
+            <div className="pointer-events-auto absolute right-3 top-3 z-[400] inline-flex rounded-xl border border-sky-400/45 bg-[#041034]/92 p-1 text-[11px] font-bold shadow-lg backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => setMapStyle("street")}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  mapStyle === "street"
+                    ? "bg-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]"
+                    : "text-blue-200 hover:text-white"
+                }`}
+              >
+                Street
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapStyle("satellite")}
+                className={`rounded-lg px-2.5 py-1 transition ${
+                  mapStyle === "satellite"
+                    ? "bg-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.5)]"
+                    : "text-blue-200 hover:text-white"
+                }`}
+              >
+                Satellite
+              </button>
             </div>
-          )}
+
+            {!coords && (
+              <div className="pointer-events-none absolute bottom-3 left-1/2 z-[400] -translate-x-1/2 rounded-full border border-sky-400/50 bg-[#041034]/92 px-3.5 py-1.5 text-[11px] font-bold text-sky-100 shadow-lg backdrop-blur-md">
+                Click anywhere on the map to drop the exact venue pin
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Footer: Editable Venue Name + Coords + Confirm */}
-        <div className="shrink-0 space-y-3 border-t border-blue-400/20 bg-[#051238] px-4 py-3.5 sm:px-5">
+        {/* Footer: Venue Display Name + Exact Coordinates + Confirm */}
+        <div className="shrink-0 border-t border-blue-400/20 bg-[#051238] px-4 py-3.5 sm:px-5">
           <div className="grid gap-3 sm:grid-cols-12 sm:items-end">
-            <div className="sm:col-span-7">
+            <div className="sm:col-span-8">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <label className="text-xs font-semibold text-blue-200">
                   Venue Display Name (shown to Parents)
@@ -598,18 +532,7 @@ function VenueMapPickerDialog({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-5">
-              {previewParsed?.googleMapsNavUrl && (
-                <a
-                  href={previewParsed.googleMapsNavUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-xl border border-sky-400/35 bg-[#06184c] px-3 py-2 text-xs font-semibold text-sky-200 transition hover:border-sky-300 hover:text-white"
-                >
-                  <MapPinIcon className="h-3.5 w-3.5 text-sky-400" />
-                  Test Route
-                </a>
-              )}
+            <div className="flex items-center justify-end gap-2 sm:col-span-4">
               <button
                 type="button"
                 onClick={onClose}
