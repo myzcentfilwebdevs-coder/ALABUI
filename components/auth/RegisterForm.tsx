@@ -106,6 +106,17 @@ function clearPendingReg(key: string) {
   }
 }
 
+function isPendingSessionMissing(res: { ok: boolean; status: number; message?: string }): boolean {
+  if (res.ok) return false;
+  if (res.status === 404) return true;
+  return /no pending registration|registration.*expired|pending registration.*not found/i.test(
+    res.message || ""
+  );
+}
+
+const EXPIRED_SESSION_MESSAGE =
+  "Your registration session expired. Please register again to receive a fresh verification email and QR code.";
+
 export default function RegisterForm({ mode = "member", onComplete }: RegisterFormProps) {
   const isAdminMode = mode === "admin";
   const storageKey = getStorageKey(mode);
@@ -160,6 +171,21 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
     }
   }, [storageKey]);
 
+  const expirePendingSession = useCallback(
+    (reason?: string) => {
+      clearPendingReg(storageKey);
+      setSuccess(null);
+      setStatusHint(null);
+      setOtp("");
+      setOtpError(null);
+      setOtpVerified(false);
+      setResumeOpen(false);
+      setResumeError(null);
+      setServerError(reason || EXPIRED_SESSION_MESSAGE);
+    },
+    [storageKey]
+  );
+
   const checkVerificationStatus = useCallback(
     async (identifier: string, manual = false) => {
       if (!identifier) return;
@@ -169,6 +195,11 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
       }
       const res = await fetchRegistrationStatus(identifier);
       if (manual) setCheckingEmail(false);
+
+      if (isPendingSessionMissing(res)) {
+        expirePendingSession();
+        return;
+      }
 
       if (res.ok && res.data.email_verified) {
         setStatusHint(null);
@@ -193,7 +224,7 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
         );
       }
     },
-    [storageKey]
+    [storageKey, expirePendingSession]
   );
 
   // Auto-poll GET /api/auth/registration-status immediately + every 3s (and on tab focus)
@@ -230,6 +261,48 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
       document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [success, otpVerified, checkVerificationStatus]);
+
+  // On Step 4 (QR Code & OTP): verify pending registration still exists on server when restored or tab regains focus.
+  // If backend RAM was cleared (e.g. Render idle sleep after ~15 mins), auto-reset cleanly back to the Register form.
+  useEffect(() => {
+    const hasQrStep = Boolean(success?.authSetup.qrCode || success?.authSetup.secret);
+    if (!success || !success.emailVerified || otpVerified || !hasQrStep) return;
+    const identifier = success.username || success.email;
+    if (!identifier) return;
+
+    let cancelled = false;
+    async function verifyStillPending() {
+      const res = await fetchRegistrationStatus(identifier);
+      if (cancelled) return;
+      if (isPendingSessionMissing(res)) {
+        expirePendingSession();
+      }
+    }
+
+    const initialTimer = setTimeout(() => {
+      void verifyStillPending();
+    }, 200);
+
+    function handleFocus() {
+      void verifyStillPending();
+    }
+
+    function handleVisibility() {
+      if (document.visibilityState === "visible") {
+        void verifyStillPending();
+      }
+    }
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(initialTimer);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [success, otpVerified, expirePendingSession]);
 
   function update(e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
     const { name, value } = e.target;
@@ -356,6 +429,9 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
       setOtpVerified(true);
       clearPendingReg(storageKey);
       onComplete?.();
+    } else if (isPendingSessionMissing(res)) {
+      setVerifyingOtp(false);
+      expirePendingSession();
     } else {
       setVerifyingOtp(false);
       setOtpError(res.message);
@@ -531,6 +607,14 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
           <SubmitButton loading={verifyingOtp} loadingText="Verifying OTP..." icon={<CheckIcon className="h-4 w-4 sm:h-5 sm:w-5" />}>
             Verify OTP
           </SubmitButton>
+
+          <button
+            type="button"
+            onClick={resetRegistrationFlow}
+            className="w-full pt-0.5 text-[11px] font-semibold text-slate-500 transition hover:text-blue-700"
+          >
+            Start over &amp; register again
+          </button>
         </form>
       </div>
     );
