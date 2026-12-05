@@ -79,10 +79,24 @@ function formatDate(val: unknown): string {
   });
 }
 
+function unwrapStr(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v === "string") return v.trim();
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (typeof v === "object" && !Array.isArray(v)) {
+    const obj = v as Record<string, unknown>;
+    for (const nestedKey of ["details", "name", "label", "title", "status", "value"]) {
+      const extracted = unwrapStr(obj[nestedKey]);
+      if (extracted) return extracted;
+    }
+  }
+  return "";
+}
+
 function pickStr(obj: Record<string, unknown>, keys: string[], fallback = "—"): string {
   for (const k of keys) {
-    const v = obj[k];
-    if (v !== undefined && v !== null && String(v).trim() !== "") return String(v);
+    const extracted = unwrapStr(obj[k]);
+    if (extracted && extracted !== "[object Object]") return extracted;
   }
   return fallback;
 }
@@ -357,6 +371,12 @@ export default function DashboardClient() {
           : att.user && typeof att.user === "object"
           ? (att.user as Record<string, unknown>)
           : null;
+      const nestedSession =
+        att.session && typeof att.session === "object"
+          ? (att.session as Record<string, unknown>)
+          : att.training_session && typeof att.training_session === "object"
+          ? (att.training_session as Record<string, unknown>)
+          : null;
       const directFirstLast = [att.first_name, att.last_name]
         .filter((v) => typeof v === "string" && v.trim())
         .join(" ")
@@ -380,30 +400,44 @@ export default function DashboardClient() {
         fromLookup?.name ||
         (pid > 0 ? `Player #${pid}` : "Player Attendance");
 
-      const rawSub = pickStr(
-        att,
-        ["remarks", "notes", "session_title", "session_name", "event_name"],
-        "Training Session"
-      );
+      const sessionTitle = nestedSession
+        ? pickStr(nestedSession, ["title", "session_title", "name"], "")
+        : "";
+      const rawSub =
+        pickStr(att, ["remarks", "notes", "session_title", "session_name", "event_name"], "") ||
+        sessionTitle ||
+        "Training Session";
       const division = String(att.age_category ?? fromLookup?.division ?? "").trim();
       const subtitle = division && !rawSub.includes(division) ? `${division} • ${rawSub}` : rawSub;
+
+      const rawAttDate =
+        att.date ??
+        att.attendance_date ??
+        att.session_date ??
+        nestedSession?.session_date ??
+        nestedSession?.date ??
+        att.created_at;
+
+      const resolvedStatus =
+        pickStr(att, ["status", "attendance_status"], "") ||
+        (att.attended === false ? "Absent" : "Present");
 
       items.push({
         id: `att-${String(att.id ?? att.attendance_id ?? i)}`,
         kind: "attendance",
         title: resolvedName,
         subtitle,
-        date: formatDate(att.date ?? att.attendance_date ?? att.session_date ?? att.created_at),
-        status: pickStr(att, ["status", "attendance_status"], "Present"),
+        date: formatDate(rawAttDate),
+        status: resolvedStatus,
       });
     }
 
     for (let i = 0; i < data.soas.length; i++) {
       const s = data.soas[i];
       items.push({
-        id: `soa-${String(s.id ?? i)}`,
+        id: `soa-${String(s.id ?? s.soa_id ?? i)}`,
         kind: "soa",
-        title: pickStr(s, ["description", "title", "soa_number", "billing_period"], `SOA #${s.id ?? i + 1}`),
+        title: pickStr(s, ["description", "title", "soa_number", "billing_period"], `SOA #${s.id ?? s.soa_id ?? i + 1}`),
         subtitle: `Balance: ${formatPeso(s.balance ?? s.amount_due ?? s.total_amount ?? s.amount)}`,
         date: formatDate(s.due_date ?? s.billing_date ?? s.created_at),
         status: pickStr(s, ["status", "payment_status"], "Pending"),
@@ -412,11 +446,13 @@ export default function DashboardClient() {
 
     for (let i = 0; i < data.upcoming_tournaments.length; i++) {
       const t = data.upcoming_tournaments[i];
+      const rawVenue = pickStr(t, ["location", "venue", "address"], "Scheduled Event");
+      const cleanVenue = parseVenueLocation(rawVenue).name || rawVenue;
       items.push({
-        id: `tour-${String(t.id ?? i)}`,
+        id: `tour-${String(t.id ?? t.tournament_id ?? i)}`,
         kind: "tournament",
         title: pickStr(t, ["name", "tournament_name", "title"], `Tournament #${i + 1}`),
-        subtitle: pickStr(t, ["location", "venue", "address"], "Scheduled Event"),
+        subtitle: cleanVenue,
         date: formatDate(t.start_date ?? t.date ?? t.event_date),
         status: pickStr(t, ["status"], "Upcoming"),
       });
