@@ -912,19 +912,20 @@ export default function TournamentsManager({
     }
   }
 
-  async function handleToggleConsent(rosterId: number, currentConsent: boolean, playerName: string) {
+  async function handleSetConsent(rosterId: number, approve: boolean, playerName: string) {
     if (!detail || busyId) return;
     setBusyId(`consent-${rosterId}`);
-    const next = !currentConsent;
     const res = await updateRosterParentConsent(rosterId, {
-      parent_consent: next,
-      remarks: next ? "Approved by parent" : "Consent revoked",
+      parent_consent: approve,
+      remarks: approve ? "Approved by parent" : "Declined by parent",
     });
     setBusyId(null);
     if (res.ok) {
       setToast({
         type: "success",
-        message: next ? `Approved consent for ${playerName}.` : `Updated consent for ${playerName}.`,
+        message: approve
+          ? `Confirmed participation for ${playerName}.`
+          : `Declined participation for ${playerName}.`,
       });
       await loadDetail(detail.id);
     } else {
@@ -2010,37 +2011,60 @@ export default function TournamentsManager({
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                                  item.parent_consent
-                                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
-                                    : "border-amber-400/40 bg-amber-500/15 text-amber-300"
-                                }`}
-                              >
-                                {item.parent_consent ? "✓ Consent Approved" : "Pending Consent"}
-                              </span>
+                              {(() => {
+                                const isDeclined =
+                                  !item.parent_consent && /declined/i.test(item.remarks || "");
+                                return (
+                                  <>
+                                    <span
+                                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                                        item.parent_consent
+                                          ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                                          : isDeclined
+                                          ? "border-rose-400/45 bg-rose-500/15 text-rose-300"
+                                          : "border-amber-400/40 bg-amber-500/15 text-amber-300"
+                                      }`}
+                                    >
+                                      {item.parent_consent
+                                        ? "✓ Consent Approved"
+                                        : isDeclined
+                                        ? "✕ Declined"
+                                        : "Pending Consent"}
+                                    </span>
 
-                              {canThisConsent && (
-                                <button
-                                  type="button"
-                                  disabled={busyId === `consent-${item.id}`}
-                                  onClick={() =>
-                                    void handleToggleConsent(
-                                      item.id,
-                                      item.parent_consent,
-                                      item.full_name
-                                    )
-                                  }
-                                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
-                                    item.parent_consent
-                                      ? "border-blue-400/25 bg-blue-950/75 text-blue-200"
-                                      : "border-emerald-400/45 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/35"
-                                  }`}
-                                >
-                                  <ShieldIcon className="h-3 w-3" />
-                                  {item.parent_consent ? "Revoke" : "Approve"}
-                                </button>
-                              )}
+                                    {canThisConsent && (
+                                      <>
+                                        {!item.parent_consent && (
+                                          <button
+                                            type="button"
+                                            disabled={busyId === `consent-${item.id}`}
+                                            onClick={() =>
+                                              void handleSetConsent(item.id, true, item.full_name)
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/35 disabled:opacity-50"
+                                          >
+                                            <ShieldIcon className="h-3 w-3" />
+                                            Confirm
+                                          </button>
+                                        )}
+                                        {!isDeclined && (
+                                          <button
+                                            type="button"
+                                            disabled={busyId === `consent-${item.id}`}
+                                            onClick={() =>
+                                              void handleSetConsent(item.id, false, item.full_name)
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-lg border border-rose-400/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-50"
+                                          >
+                                            <CloseIcon className="h-3 w-3" />
+                                            Decline
+                                          </button>
+                                        )}
+                                      </>
+                                    )}
+                                  </>
+                                );
+                              })()}
 
                               {canManageRoster && (
                                 <button
