@@ -149,6 +149,7 @@ export default function DashboardClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
+  const [pendingTournamentId, setPendingTournamentId] = useState<number | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>("week");
   const [todayAttendanceSummary, setTodayAttendanceSummary] = useState<DailyAttendanceSummary | null>(null);
@@ -638,6 +639,7 @@ export default function DashboardClient() {
                 key={group.parent.id}
                 type="button"
                 onClick={() => {
+                  setPendingTournamentId(null);
                   navigateTab(tabKey);
                   setSidebarOpen(false);
                 }}
@@ -899,7 +901,10 @@ export default function DashboardClient() {
                     {tournamentsGroup && (
                       <button
                         type="button"
-                        onClick={() => navigateTab(`group:${tournamentsGroup.parent.id}`)}
+                        onClick={() => {
+                          setPendingTournamentId(null);
+                          navigateTab(`group:${tournamentsGroup.parent.id}`);
+                        }}
                         className="rounded-full border border-blue-400/30 bg-blue-950/75 px-3.5 py-1 text-xs font-semibold text-blue-100 transition hover:border-sky-400/60 hover:bg-blue-800/60"
                       >
                         View All →
@@ -923,7 +928,10 @@ export default function DashboardClient() {
                       {canCreateTournament && tournamentsGroup && (
                         <button
                           type="button"
-                          onClick={() => navigateTab(`group:${tournamentsGroup.parent.id}`)}
+                          onClick={() => {
+                            setPendingTournamentId(null);
+                            navigateTab(`group:${tournamentsGroup.parent.id}`);
+                          }}
                           className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-blue-600 to-sky-400 px-5 py-2 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.6)] transition hover:from-blue-500 hover:to-sky-300"
                         >
                           Create Tournament →
@@ -933,20 +941,21 @@ export default function DashboardClient() {
                   ) : (
                     <div className="relative space-y-2.5">
                       {data.upcoming_tournaments.slice(0, 4).map((t, idx) => {
+                        const tid = Number(t.tournament_id ?? t.id ?? t.ID ?? 0);
                         const title = pickStr(t, ["name", "tournament_name", "title"], `Tournament #${idx + 1}`);
                         const date = formatDate(t.start_date ?? t.date ?? t.event_date);
                         const rawLocation = pickStr(t, ["location", "venue", "address"], "ALAB Field");
                         const location = parseVenueLocation(rawLocation).name || "ALAB Field";
                         const status = pickStr(t, ["status"], "Upcoming");
-                        return (
-                          <div
-                            key={String(t.id ?? t.tournament_id ?? idx)}
-                            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-400/20 bg-blue-950/60 p-3 transition hover:border-sky-400/45"
-                          >
+                        const canOpenDirect = Boolean(tournamentsGroup);
+                        const rowContent = (
+                          <>
                             <div className="flex min-w-0 items-center gap-3">
                               <Image src={crest} alt="ALAB FC" className="h-9 w-auto shrink-0" />
                               <div className="min-w-0">
-                                <p className="truncate text-sm font-bold text-white">{title}</p>
+                                <p className="truncate text-sm font-bold text-white transition group-hover:text-sky-200">
+                                  {title}
+                                </p>
                                 <p className="truncate text-xs text-blue-200/75">{location}</p>
                               </div>
                             </div>
@@ -957,7 +966,35 @@ export default function DashboardClient() {
                               >
                                 {status}
                               </span>
+                              {canOpenDirect && (
+                                <span
+                                  aria-hidden="true"
+                                  className="text-xs font-bold text-sky-300/70 transition group-hover:translate-x-0.5 group-hover:text-sky-200"
+                                >
+                                  →
+                                </span>
+                              )}
                             </div>
+                          </>
+                        );
+                        return canOpenDirect && tournamentsGroup ? (
+                          <button
+                            key={String(t.tournament_id ?? t.id ?? idx)}
+                            type="button"
+                            onClick={() => {
+                              setPendingTournamentId(tid > 0 ? tid : null);
+                              navigateTab(`group:${tournamentsGroup.parent.id}`);
+                            }}
+                            className="group flex w-full cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-400/20 bg-blue-950/60 p-3 text-left transition hover:border-sky-400/65 hover:bg-blue-900/55 hover:shadow-[0_0_20px_rgba(56,189,248,0.22)] focus:outline-none focus:ring-2 focus:ring-sky-400/60"
+                          >
+                            {rowContent}
+                          </button>
+                        ) : (
+                          <div
+                            key={String(t.tournament_id ?? t.id ?? idx)}
+                            className="group flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-400/20 bg-blue-950/60 p-3 transition hover:border-sky-400/45"
+                          >
+                            {rowContent}
                           </div>
                         );
                       })}
@@ -1167,6 +1204,7 @@ export default function DashboardClient() {
                   data.access.module_ids.includes(8) ||
                   activeGroup.actions.some((a) => /consent|approve/i.test(a.name))
                 }
+                initialTournamentId={pendingTournamentId}
                 onDataChanged={() => void loadDashboard()}
               />
             ) : groupCategory(activeGroup.parent.name) === "attendance" ? (

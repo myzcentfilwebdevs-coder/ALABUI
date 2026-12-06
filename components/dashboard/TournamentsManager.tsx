@@ -68,6 +68,7 @@ interface TournamentsManagerProps {
   canDelete: boolean;
   canManageRoster: boolean;
   canApproveConsent: boolean;
+  initialTournamentId?: number | null;
   onDataChanged?: () => void;
 }
 
@@ -342,6 +343,7 @@ export default function TournamentsManager({
   canDelete,
   canManageRoster,
   canApproveConsent,
+  initialTournamentId,
   onDataChanged,
 }: TournamentsManagerProps) {
   const isParent = roleId === 7;
@@ -484,11 +486,11 @@ export default function TournamentsManager({
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadAll();
+      void loadAll(initialTournamentId ?? undefined);
     }, 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isParent]);
+  }, [isParent, initialTournamentId]);
 
   async function handleSwitchTournament(nextId: number) {
     setSelectedId(nextId);
