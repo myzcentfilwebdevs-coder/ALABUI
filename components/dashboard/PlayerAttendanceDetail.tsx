@@ -70,6 +70,13 @@ function monthRangeLabel(year: number, month0: number): string {
   return `${fmt(first)} – ${fmt(last)}`;
 }
 
+function monthYearLabel(year: number, month0: number): string {
+  return new Date(year, month0, 1).toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+}
+
 function statusCalendarCellClass(status: AttendanceStatus): string {
   if (status === "Present") {
     return "border-emerald-400/70 bg-emerald-500/25 text-emerald-50 shadow-[inset_0_0_12px_rgba(16,185,129,0.28)] hover:bg-emerald-500/35";
@@ -150,25 +157,11 @@ export default function PlayerAttendanceDetail({
     setLoading(false);
     if (res.ok && res.data) {
       setHistory(res.data);
-      // If current calendar month has no records, jump to the latest recorded date's month so statuses are immediately visible
-      const recs = res.data.records;
-      if (recs.length > 0) {
-        const hasInTodayMonth = recs.some((r) => r.date.startsWith(todayISO.slice(0, 7)));
-        if (!hasInTodayMonth) {
-          const latest = recs[0].date.slice(0, 10);
-          const parts = latest.split("-").map(Number);
-          if (parts.length === 3 && !parts.some(Number.isNaN)) {
-            setCalYear(parts[0]);
-            setCalMonth0(parts[1] - 1);
-            setSelectedDate(latest);
-          }
-        }
-      }
     } else {
       setHistory(null);
       setError(res.message || "Failed to load player attendance history.");
     }
-  }, [player.player_user_id, todayISO]);
+  }, [player.player_user_id]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -498,6 +491,40 @@ export default function PlayerAttendanceDetail({
             </div>
           </div>
 
+          {/* Direct Calendar Month Navigation + Today Jump */}
+          <div className="mb-2.5 flex items-center justify-between gap-2 rounded-xl border border-blue-400/20 bg-[#040f30]/75 px-2.5 py-1.5">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Previous calendar month"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-[#07184a] text-sm font-bold text-sky-200 transition hover:border-sky-400 hover:bg-blue-700/50 hover:text-white"
+            >
+              ‹
+            </button>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-extrabold tracking-wide text-white sm:text-sm">
+                {monthYearLabel(calYear, calMonth0)}
+              </span>
+              {(calYear !== todayYear || calMonth0 !== (todayMonth || 1) - 1 || selectedDate !== todayISO) && (
+                <button
+                  type="button"
+                  onClick={() => jumpToDate(todayISO)}
+                  className="rounded-md border border-sky-400/45 bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 transition hover:bg-sky-500/35 hover:text-white"
+                >
+                  Today
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              aria-label="Next calendar month"
+              className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-[#07184a] text-sm font-bold text-sky-200 transition hover:border-sky-400 hover:bg-blue-700/50 hover:text-white"
+            >
+              ›
+            </button>
+          </div>
+
           <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-blue-200/70 sm:gap-1.5">
             {WEEKDAYS.map((day) => (
               <div key={day} className="py-1">
@@ -526,7 +553,7 @@ export default function PlayerAttendanceDetail({
                 <button
                   key={cell.iso}
                   type="button"
-                  onClick={() => setSelectedDate(cell.iso)}
+                  onClick={() => jumpToDate(cell.iso)}
                   title={rec ? `${formatShortDate(cell.iso)} — ${rec.status}${rec.remarks ? ` (${rec.remarks})` : ""}` : formatShortDate(cell.iso)}
                   className={`relative flex h-12 flex-col items-center justify-center rounded-xl border text-xs font-bold transition ${baseCellClass} ${
                     isSelected
