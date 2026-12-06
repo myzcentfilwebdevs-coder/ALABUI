@@ -383,6 +383,10 @@ export default function TournamentsManager({
   const [tFee, setTFee] = useState<string>("0");
   const [tNotifyParents, setTNotifyParents] = useState<boolean>(true);
   const [tCategories, setTCategories] = useState<string[]>(["U-8", "U-10", "U-12", "U-14"]);
+  const [tLineupIds, setTLineupIds] = useState<Set<number>>(new Set());
+  const [tLineupCatTab, setTLineupCatTab] = useState<string>("all");
+  const [tLineupSearch, setTLineupSearch] = useState<string>("");
+  const [tLineupLoading, setTLineupLoading] = useState<boolean>(false);
   const [tInitialMatches, setTInitialMatches] = useState<DraftMatchRow[]>([]);
   const [tSaving, setTSaving] = useState<boolean>(false);
   const [tModalError, setTModalError] = useState<string | null>(null);
@@ -500,7 +504,7 @@ export default function TournamentsManager({
     await loadDetail(nextId);
   }
 
-  function openCreateTournamentModal() {
+  async function openCreateTournamentModal() {
     setEditingTournamentId(null);
     setTTitle("");
     setTDescription("Play Hard. Dream Big.");
@@ -510,10 +514,21 @@ export default function TournamentsManager({
     setTEndDate(todayISO);
     setTStatus("Upcoming");
     setTFee("0");
+    setTNotifyParents(true);
     setTCategories(["U-8", "U-10", "U-12", "U-14"]);
+    setTLineupIds(new Set());
+    setTLineupCatTab("all");
+    setTLineupSearch("");
     setTInitialMatches([]);
     setTModalError(null);
     setTourModalOpen(true);
+
+    if (clubPlayers.length === 0) {
+      setTLineupLoading(true);
+      const res = await fetchAllPlayersRoster();
+      setTLineupLoading(false);
+      if (res.ok) setClubPlayers(res.data);
+    }
   }
 
   function openEditTournamentModal(item: TournamentItem) {
@@ -538,10 +553,56 @@ export default function TournamentsManager({
   }
 
   function toggleCategoryChip(cat: string) {
-    setTCategories((prev) =>
-      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
-    );
+    setTCategories((prev) => {
+      const removing = prev.includes(cat);
+      const next = removing ? prev.filter((c) => c !== cat) : [...prev, cat];
+      if (removing) {
+        const removedKey = cat.toLowerCase().replace(/[^a-z0-9]/g, "");
+        setTLineupIds((oldIds) => {
+          const updated = new Set(oldIds);
+          for (const p of clubPlayers) {
+            const pKey = (p.age_category || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+            if (pKey === removedKey) updated.delete(p.player_user_id);
+          }
+          return updated;
+        });
+        if (tLineupCatTab === cat) setTLineupCatTab("all");
+      }
+      return next;
+    });
   }
+
+  const eligibleCreateLineupPlayers = useMemo(() => {
+    const allowedCats = new Set(tCategories.map((c) => c.toLowerCase().replace(/[^a-z0-9]/g, "")));
+    if (allowedCats.size === 0) return [];
+    return clubPlayers.filter((p) => {
+      const key = (p.age_category || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      return allowedCats.has(key);
+    });
+  }, [clubPlayers, tCategories]);
+
+  const visibleCreateLineupPlayers = useMemo(() => {
+    const q = tLineupSearch.trim().toLowerCase();
+    const tabKey = tLineupCatTab === "all" ? "" : tLineupCatTab.toLowerCase().replace(/[^a-z0-9]/g, "");
+    return eligibleCreateLineupPlayers.filter((p) => {
+      if (tabKey) {
+        const pKey = (p.age_category || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (pKey !== tabKey) return false;
+      }
+      if (!q) return true;
+      return (
+        p.full_name.toLowerCase().includes(q) ||
+        (p.position || "").toLowerCase().includes(q) ||
+        (p.age_category || "").toLowerCase().includes(q) ||
+        (p.jersey_number !== null && String(p.jersey_number).includes(q))
+      );
+    });
+  }, [eligibleCreateLineupPlayers, tLineupCatTab, tLineupSearch]);
+
+  const activeSelectedLineupIds = useMemo(() => {
+    const eligibleSet = new Set(eligibleCreateLineupPlayers.map((p) => p.player_user_id));
+    return Array.from(tLineupIds).filter((id) => eligibleSet.has(id));
+  }, [tLineupIds, eligibleCreateLineupPlayers]);
 
   async function handleSaveTournament(e: FormEvent) {
     e.preventDefault();
@@ -607,6 +668,7 @@ export default function TournamentsManager({
           status: tStatus,
           registration_fee: Number(tFee) || 0,
           notify_parents: tNotifyParents,
+          roster_player_ids: activeSelectedLineupIds,
           matches: validInitialMatches,
         });
     setTSaving(false);
@@ -615,6 +677,7 @@ export default function TournamentsManager({
       setTourModalOpen(false);
       const resObj = res.data as Record<string, unknown> | null;
       const notifiedCount = Number(resObj?.notified_parents_count ?? 0) || 0;
+      const rosterAdded = Number(resObj?.roster_added ?? activeSelectedLineupIds.length) || 0;
       const createdId = Number(
         resObj?.id ??
           (resObj?.data as Record<string, unknown> | undefined)?.id ??
@@ -626,8 +689,10 @@ export default function TournamentsManager({
         message: editingTournamentId
           ? "Tournament updated!"
           : notifiedCount > 0
-          ? `Created "${tTitle.trim()}"! Sending email alerts to ${notifiedCount} parent(s) in selected age group(s).`
-          : `Created "${tTitle.trim()}"! ALAB FC crest is ready on all matches.`,
+          ? `Created "${tTitle.trim()}" with ${rosterAdded} lineup player(s)! Emailing ${notifiedCount} parent(s).`
+          : rosterAdded > 0
+          ? `Created "${tTitle.trim()}" with ${rosterAdded} lineup player(s)!`
+          : `Created "${tTitle.trim()}"! Add players to the lineup to email their parents.`,
       });
       await loadAll(createdId > 0 ? createdId : undefined);
       if (onDataChanged) onDataChanged();
@@ -832,7 +897,15 @@ export default function TournamentsManager({
     setSavingRoster(false);
     if (res.ok) {
       setAddRosterOpen(false);
-      setToast({ type: "success", message: `Added ${ids.length} player(s) to roster!` });
+      const resObj = res.data as Record<string, unknown> | null;
+      const notified = Number(resObj?.notified_parents_count ?? 0) || 0;
+      setToast({
+        type: "success",
+        message:
+          notified > 0
+            ? `Added ${ids.length} player(s) to lineup & emailing ${notified} parent(s)!`
+            : `Added ${ids.length} player(s) to lineup!`,
+      });
       await loadDetail(detail.id);
     } else {
       setRosterModalError(res.message || "Failed to add players.");
@@ -2553,6 +2626,154 @@ export default function TournamentsManager({
               )}
 
               {!editingTournamentId && (
+                <div className="space-y-2.5 rounded-xl border border-sky-400/25 bg-[#030b24]/80 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-white">
+                        Official Lineup by Selected Age Category ({activeSelectedLineupIds.length} selected)
+                      </p>
+                      <p className="text-[11px] text-blue-200/70">
+                        Only parents of players selected in this lineup will receive the tournament email.
+                      </p>
+                    </div>
+                    {visibleCreateLineupPlayers.length > 0 && (
+                      <div className="flex items-center gap-2 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTLineupIds((prev) => {
+                              const next = new Set(prev);
+                              for (const p of visibleCreateLineupPlayers) next.add(p.player_user_id);
+                              return next;
+                            })
+                          }
+                          className="text-sky-300 hover:text-white"
+                        >
+                          Select All ({visibleCreateLineupPlayers.length})
+                        </button>
+                        {activeSelectedLineupIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setTLineupIds(new Set())}
+                            className="text-rose-300 hover:text-rose-200"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Category Filter Chips + Search */}
+                  {tCategories.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTLineupCatTab("all")}
+                        className={`rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition ${
+                          tLineupCatTab === "all"
+                            ? "bg-blue-600 text-white"
+                            : "border border-blue-400/25 bg-[#040f30] text-blue-200/80 hover:text-white"
+                        }`}
+                      >
+                        All Selected ({eligibleCreateLineupPlayers.length})
+                      </button>
+                      {tCategories.map((cat) => {
+                        const cKey = cat.toLowerCase().replace(/[^a-z0-9]/g, "");
+                        const count = eligibleCreateLineupPlayers.filter(
+                          (p) => (p.age_category || "").toLowerCase().replace(/[^a-z0-9]/g, "") === cKey
+                        ).length;
+                        return (
+                          <button
+                            key={`lp-${cat}`}
+                            type="button"
+                            onClick={() => setTLineupCatTab(cat)}
+                            className={`rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition ${
+                              tLineupCatTab === cat
+                                ? "bg-blue-600 text-white"
+                                : "border border-blue-400/25 bg-[#040f30] text-blue-200/80 hover:text-white"
+                            }`}
+                          >
+                            {cat} ({count})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {eligibleCreateLineupPlayers.length > 0 && (
+                    <div className="relative">
+                      <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-300/60" />
+                      <input
+                        type="search"
+                        value={tLineupSearch}
+                        onChange={(e) => setTLineupSearch(e.target.value)}
+                        placeholder="Search player name, position, or jersey #..."
+                        className="w-full rounded-lg border border-blue-400/25 bg-[#040f30] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {tLineupLoading ? (
+                    <p className="py-4 text-center text-xs text-blue-200/70">Loading club players...</p>
+                  ) : tCategories.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-blue-400/25 py-4 text-center text-xs text-blue-200/70">
+                      Select at least one Age Category above to see players.
+                    </p>
+                  ) : visibleCreateLineupPlayers.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-blue-400/25 py-4 text-center text-xs text-blue-200/70">
+                      No players found in {tLineupCatTab === "all" ? tCategories.join(", ") : tLineupCatTab}.
+                    </p>
+                  ) : (
+                    <div className="grid max-h-48 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                      {visibleCreateLineupPlayers.map((p) => {
+                        const checked = tLineupIds.has(p.player_user_id);
+                        return (
+                          <label
+                            key={`crt-lp-${p.player_user_id}`}
+                            className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-xs transition ${
+                              checked
+                                ? "border-sky-400/75 bg-sky-500/20 text-white"
+                                : "border-blue-400/20 bg-[#040f30]/80 text-blue-100 hover:border-sky-400/45"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setTLineupIds((prev) => {
+                                  const next = new Set(prev);
+                                  if (next.has(p.player_user_id)) next.delete(p.player_user_id);
+                                  else next.add(p.player_user_id);
+                                  return next;
+                                })
+                              }
+                              className="h-3.5 w-3.5 shrink-0 accent-sky-400"
+                            />
+                            <div className="min-w-0 flex-1 leading-tight">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="truncate font-bold text-white">{p.full_name}</span>
+                                {p.is_scholar && (
+                                  <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.2 text-[9px] font-bold text-amber-200">
+                                    ★
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate text-[10px] text-blue-200/75">
+                                {p.age_category}
+                                {p.position ? ` • ${p.position}` : ""}
+                                {p.jersey_number !== null ? ` • #${p.jersey_number}` : ""}
+                              </p>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!editingTournamentId && (
                 <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sky-400/25 bg-[#030c28]/80 px-3.5 py-2.5 text-xs">
                   <input
                     type="checkbox"
@@ -2562,10 +2783,12 @@ export default function TournamentsManager({
                   />
                   <span>
                     <strong className="text-sky-200">
-                      Notify parents via email ({tCategories.length > 0 ? tCategories.join(", ") : "All Divisions"})
+                      Email parents of selected lineup ({activeSelectedLineupIds.length} player{activeSelectedLineupIds.length === 1 ? "" : "s"})
                     </strong>
                     <span className="block text-[11px] text-blue-200/70">
-                      Automatically emails linked parents whose child belongs to the selected age group(s).
+                      {activeSelectedLineupIds.length > 0
+                        ? "Only linked parents of players checked in the lineup above will be emailed."
+                        : "Check players in the lineup above to send email alerts now (or add players to the lineup later)."}
                     </span>
                   </span>
                 </label>

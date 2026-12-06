@@ -2797,6 +2797,8 @@ export interface CreateTournamentPayload {
   status?: string;
   registration_fee?: number;
   notify_parents?: boolean;
+  roster_player_ids?: number[];
+  roster_remarks?: string;
   matches?: CreateMatchPayload[];
 }
 
@@ -3124,6 +3126,16 @@ export async function createTournament(payload: CreateTournamentPayload) {
       status: payload.status || "Upcoming",
       registration_fee: Number(payload.registration_fee ?? 0) || 0,
       notify_parents: payload.notify_parents !== false,
+      ...(payload.roster_player_ids && payload.roster_player_ids.length > 0
+        ? {
+            roster_player_ids: Array.from(new Set(payload.roster_player_ids)).filter(
+              (id) => Number.isInteger(id) && id > 0
+            ),
+            ...(payload.roster_remarks?.trim()
+              ? { roster_remarks: payload.roster_remarks.trim() }
+              : {}),
+          }
+        : {}),
       ...(payload.matches && payload.matches.length > 0
         ? {
             matches: payload.matches.map((m) => ({
@@ -3228,7 +3240,7 @@ export async function deleteTournamentMatch(matchId: number | string) {
 
 export async function addPlayersToTournamentRoster(
   tournamentId: number | string,
-  payload: { player_user_ids: number[]; remarks?: string }
+  payload: { player_user_ids: number[]; remarks?: string; notify_parents?: boolean }
 ) {
   const uniqueIds = Array.from(new Set(payload.player_user_ids)).filter(
     (id) => Number.isInteger(id) && id > 0
@@ -3239,6 +3251,7 @@ export async function addPlayersToTournamentRoster(
       player_ids: uniqueIds,
       player_user_ids: uniqueIds,
       remarks: (payload.remarks ?? "").trim(),
+      notify_parents: payload.notify_parents !== false,
     },
   });
 }
