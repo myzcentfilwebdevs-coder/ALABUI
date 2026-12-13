@@ -72,6 +72,8 @@ export const DASHBOARD_ENDPOINTS = {
   soaSendEmails: `${API_BASE_URL}/api/soa/send-emails`,
   soaAutoGeneratePreview: `${API_BASE_URL}/api/soa/auto-generate/preview`,
   soaAutoGenerate: `${API_BASE_URL}/api/soa/auto-generate`,
+  sheetsStatus: `${API_BASE_URL}/api/sheets/status`,
+  sheetsSync: `${API_BASE_URL}/api/sheets/sync`,
   soaComputePreview: `${API_BASE_URL}/api/soa/compute-preview`,
   soaGenerateMonthly: `${API_BASE_URL}/api/soa/generate-monthly`,
   soaSendOverdueReminders: `${API_BASE_URL}/api/soa/send-overdue-reminders`,
@@ -4336,5 +4338,43 @@ export async function sendBulkSOAEmails(payload?: {
   }>(DASHBOARD_ENDPOINTS.soaSendEmails, {
     method: "POST",
     body: payload ?? { only_unsent: true },
+  });
+}
+
+export interface SheetsSyncStatus {
+  configured: boolean;
+  spreadsheet_url: string;
+  last_synced_at: string | null;
+  last_error: string;
+  tabs: string[];
+}
+
+export async function fetchSheetsSyncStatus(): Promise<ApiResult<SheetsSyncStatus | null>> {
+  const res = await authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.sheetsStatus);
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    return { ...res, data: null };
+  }
+  const d = res.data;
+  return {
+    ...res,
+    data: {
+      configured: Boolean(d.configured),
+      spreadsheet_url: String(d.spreadsheet_url ?? ""),
+      last_synced_at: typeof d.last_synced_at === "string" ? d.last_synced_at : null,
+      last_error: String(d.last_error ?? ""),
+      tabs: Array.isArray(d.tabs) ? d.tabs.map((x) => String(x)) : [],
+    },
+  };
+}
+
+export async function syncAllToGoogleSheets(tabs?: string[]) {
+  return authRequest<{
+    message?: string;
+    synced_tabs?: string[];
+    row_counts?: Record<string, number>;
+    spreadsheet_url?: string;
+  }>(DASHBOARD_ENDPOINTS.sheetsSync, {
+    method: "POST",
+    body: tabs && tabs.length > 0 ? { tabs } : {},
   });
 }

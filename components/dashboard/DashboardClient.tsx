@@ -11,11 +11,14 @@ import {
   clearAuthToken,
   fetchDailyAttendance,
   fetchPortalSession,
+  fetchSheetsSyncStatus,
   getAuthToken,
   groupModulesByParent,
+  syncAllToGoogleSheets,
   type DailyAttendanceSummary,
   type DashboardData,
   type ModuleGroup,
+  type SheetsSyncStatus,
 } from "@/lib/api";
 import {
   BallIcon,
@@ -159,6 +162,12 @@ export default function DashboardClient() {
   const [logoutConfirmMode, setLogoutConfirmMode] = useState<"manual" | "back" | null>(null);
   const tabHistoryRef = useRef<ActiveTab[]>([]);
   const guardPushedRef = useRef(false);
+  const [sheetsStatus, setSheetsStatus] = useState<SheetsSyncStatus | null>(null);
+  const [syncingSheets, setSyncingSheets] = useState<boolean>(false);
+  const [sheetsFeedback, setSheetsFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   const navigateTab = useCallback((next: ActiveTab) => {
     setActiveTab((prev) => {
@@ -222,6 +231,12 @@ export default function DashboardClient() {
           !/(rbac|role\s*access)/i.test(g.parent.name.trim())
       );
       const userIsAdmin = session.role_id === 5 || session.role_name.toLowerCase() === "admin";
+      if (userIsAdmin) {
+        const sheetsRes = await fetchSheetsSyncStatus();
+        if (sheetsRes.ok && sheetsRes.data) {
+          setSheetsStatus(sheetsRes.data);
+        }
+      }
 
       setActiveTab((prev) => {
         if (prev === "rbac" && userIsAdmin) return "rbac";
@@ -557,6 +572,34 @@ export default function DashboardClient() {
     !!tournamentsGroup &&
     (isAdmin || tournamentsGroup.actions.some((a) => /create|add|manage/i.test(a.name)));
 
+  async function handleSyncGoogleSheets() {
+    if (!isAdmin || syncingSheets) return;
+    setSyncingSheets(true);
+    setSheetsFeedback(null);
+    const res = await syncAllToGoogleSheets();
+    setSyncingSheets(false);
+    if (res.ok) {
+      const counts = res.data?.row_counts
+        ? Object.entries(res.data.row_counts)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(" • ")
+        : "";
+      setSheetsFeedback({
+        type: "success",
+        message: counts
+          ? `${res.data?.message || "Synced to Google Sheets!"} (${counts})`
+          : res.data?.message || "Synced all tabs to Google Sheets!",
+      });
+      const st = await fetchSheetsSyncStatus();
+      if (st.ok && st.data) setSheetsStatus(st.data);
+    } else {
+      setSheetsFeedback({
+        type: "error",
+        message: res.message || "Failed to sync to Google Sheets.",
+      });
+    }
+  }
+
   const ringRadius = 46;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - attendanceSummary.rate / 100);
@@ -869,17 +912,55 @@ export default function DashboardClient() {
                       <p className="mt-1.5 text-xs text-blue-100/85 sm:text-sm">
                         Here&apos;s what&apos;s happening with ALAB Football Club today.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (tournamentsGroup) navigateTab(`group:${tournamentsGroup.parent.id}`);
-                          else if (sidebarGroups[0]) navigateTab(`group:${sidebarGroups[0].parent.id}`);
-                          else if (isAdmin) navigateTab("rbac");
-                        }}
-                        className="mt-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-blue-600 to-sky-400 px-5 py-2 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
-                      >
-                        View Details →
-                      </button>
+                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (tournamentsGroup) navigateTab(`group:${tournamentsGroup.parent.id}`);
+                            else if (sidebarGroups[0]) navigateTab(`group:${sidebarGroups[0].parent.id}`);
+                            else if (isAdmin) navigateTab("rbac");
+                          }}
+                          className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-blue-600 to-sky-400 px-5 py-2 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
+                        >
+                          View Details →
+                        </button>
+                        {isAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={syncingSheets}
+                              onClick={() => void handleSyncGoogleSheets()}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/20 px-4 py-2 text-xs font-bold text-emerald-100 backdrop-blur-xs transition hover:bg-emerald-500/35 disabled:opacity-50"
+                            >
+                              <RefreshIcon
+                                className={`h-3.5 w-3.5 text-emerald-300 ${syncingSheets ? "animate-spin" : ""}`}
+                              />
+                              {syncingSheets ? "Syncing Sheets..." : "Sync to Google Sheets"}
+                            </button>
+                            {sheetsStatus?.spreadsheet_url && (
+                              <a
+                                href={sheetsStatus.spreadsheet_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-full border border-sky-300/45 bg-blue-950/75 px-4 py-2 text-xs font-bold text-sky-100 backdrop-blur-xs transition hover:border-sky-300 hover:bg-blue-900/80"
+                              >
+                                Open Live Sheet ↗
+                              </a>
+                            )}
+                          </>
+                        )}
+                      </div>
+                      {isAdmin && sheetsFeedback && (
+                        <div
+                          className={`mt-3 max-w-xl rounded-xl border px-3 py-2 text-xs font-semibold ${
+                            sheetsFeedback.type === "success"
+                              ? "border-emerald-400/45 bg-emerald-950/75 text-emerald-200"
+                              : "border-rose-400/45 bg-rose-950/75 text-rose-200"
+                          }`}
+                        >
+                          {sheetsFeedback.message}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
