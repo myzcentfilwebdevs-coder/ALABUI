@@ -57,12 +57,20 @@ import { formatVenueLocation, parseVenueLocation } from "@/lib/venueLocation";
 import ConfirmModal from "./ConfirmModal";
 import InlineScheduleScanner, { type ScannedDraftMatch } from "./InlineScheduleScanner";
 import ScanScheduleModal from "./ScanScheduleModal";
+import TournamentBracket from "./TournamentBracket";
 
 const ALL_CATEGORIES = ["U-8", "U-10", "U-12", "U-14", "U-16", "U-18", "Senior"] as const;
 const TOURNAMENT_STATUSES = ["Upcoming", "Ongoing", "Completed", "Cancelled"] as const;
 const MATCH_STATUSES = ["Scheduled", "Live", "Completed", "Cancelled"] as const;
 
-type WorkspaceTab = "schedule" | "categories" | "standings" | "teams" | "results" | "settings";
+type WorkspaceTab =
+  | "schedule"
+  | "bracket"
+  | "categories"
+  | "standings"
+  | "teams"
+  | "results"
+  | "settings";
 
 interface TournamentsManagerProps {
   roleId: number;
@@ -1492,6 +1500,7 @@ export default function TournamentsManager({
             {(
               [
                 { id: "schedule", label: "Schedule", icon: CalendarIcon },
+                { id: "bracket", label: "Bracket", icon: TrophyIcon },
                 { id: "categories", label: "Categories", icon: GridIcon },
                 { id: "standings", label: "Standings", icon: BarChartIcon },
                 { id: "teams", label: "Teams & Roster", icon: UsersIcon },
@@ -1522,7 +1531,7 @@ export default function TournamentsManager({
           </div>
 
           {/* ==================== CATEGORY PILLS + SEARCH + FILTER + REFRESH ==================== */}
-          {activeTab !== "settings" && (
+          {activeTab !== "settings" && activeTab !== "bracket" && (
             <div className="flex min-w-0 flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
               {/* Category Pills */}
               <div className="sidebar-scroll flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-x-auto pb-0.5 lg:w-auto">
@@ -1630,7 +1639,28 @@ export default function TournamentsManager({
             </div>
           )}
 
+          {/* ==================== FULL-WIDTH BRACKET TAB ==================== */}
+          {activeTab === "bracket" && (
+            <TournamentBracket
+              tournamentId={detail.id}
+              tournamentTitle={detail.title}
+              tournamentStartDate={detail.start_date || todayISO}
+              categories={detailCategories.length > 0 ? detailCategories : [...ALL_CATEGORIES]}
+              selectedCategory={selectedCat}
+              matches={detail.matches}
+              standingsByCategory={standingsByCategory}
+              canEdit={canEdit || canCreate}
+              onSelectCategory={(cat) => setSelectedCat(cat)}
+              onBracketSaved={async (msg) => {
+                setToast({ type: "success", message: msg });
+                await loadDetail(detail.id);
+                if (onDataChanged) onDataChanged();
+              }}
+            />
+          )}
+
           {/* ==================== MAIN 2-COLUMN WORKSPACE ==================== */}
+          {activeTab !== "bracket" && (
           <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
             {/* LEFT (8/12): Active Tab Content */}
             <div className="min-w-0 space-y-4 xl:col-span-8">
@@ -2606,6 +2636,7 @@ export default function TournamentsManager({
               </div>
             </div>
           </div>
+          )}
         </>
       )}
 
