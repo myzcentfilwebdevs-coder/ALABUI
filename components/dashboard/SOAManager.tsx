@@ -17,6 +17,7 @@ import {
   fetchSOAs,
   getLocalTodayISO,
   sendOverdueSOAReminders,
+  sendSOAEmail,
   submitSOAPayment,
   updateSOAFee,
   verifySOAPayment,
@@ -197,6 +198,7 @@ export default function SOAManager({
   const [deletingSOA, setDeletingSOA] = useState<SOARecord | null>(null);
   const [deletingBusy, setDeletingBusy] = useState<boolean>(false);
   const [sendingReminders, setSendingReminders] = useState<boolean>(false);
+  const [sendingSOAEmail, setSendingSOAEmail] = useState<boolean>(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -672,7 +674,9 @@ export default function SOAManager({
       setAddChargeOpen(false);
       setToast({
         type: "success",
-        message: `Added "${cleanName}" (${formatPeso(numFee)}) to ${selectedSOA.soa_number}.`,
+        message:
+          res.message ||
+          `Added "${cleanName}" (${formatPeso(numFee)}) to ${selectedSOA.soa_number}.`,
       });
       const latest = await loadAll();
       const refreshed = latest?.soas.find((s) => s.soa_id === selectedSOA.soa_id);
@@ -770,6 +774,26 @@ export default function SOAManager({
     }
   }
 
+  async function handleSendSingleSOAEmail(soa: SOARecord, revised = false) {
+    setSendingSOAEmail(true);
+    const res = await sendSOAEmail(soa.soa_id, { revised });
+    setSendingSOAEmail(false);
+    if (res.ok) {
+      setToast({
+        type: "success",
+        message:
+          res.data?.message ||
+          res.message ||
+          `Emailed ${soa.soa_number} to linked parent(s).`,
+      });
+    } else {
+      setToast({
+        type: "error",
+        message: res.message || "Failed to send SOA email.",
+      });
+    }
+  }
+
   async function confirmDeleteSOA() {
     if (!deletingSOA) return;
     setDeletingBusy(true);
@@ -778,7 +802,10 @@ export default function SOAManager({
     if (res.ok) {
       setDeletingSOA(null);
       if (selectedSOA?.soa_id === deletingSOA.soa_id) setSelectedSOA(null);
-      setToast({ type: "success", message: `Deleted ${deletingSOA.soa_number}.` });
+      setToast({
+        type: "success",
+        message: res.message || `Deleted ${deletingSOA.soa_number}.`,
+      });
       await loadAll();
       if (onDataChanged) onDataChanged();
     } else {
@@ -2508,21 +2535,31 @@ export default function SOAManager({
                 <p className="text-xs italic text-blue-200/75">Notes: {selectedSOA.notes}</p>
               )}
 
-              {canManage &&
-                selectedSOA.balance > 0 &&
-                selectedSOA.status.toLowerCase() === "overdue" && (
-                  <div className="flex justify-end border-t border-blue-400/15 pt-3">
-                    <button
-                      type="button"
-                      disabled={sendingReminders}
-                      onClick={() => void handleSendOverdueReminders(selectedSOA.soa_id, true)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-4 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/35 disabled:opacity-50"
-                    >
-                      <MailIcon className="h-4 w-4 text-amber-300" />
-                      {sendingReminders ? "Sending..." : "Send Overdue Reminder Email Now"}
-                    </button>
-                  </div>
-                )}
+              {canManage && (
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-blue-400/15 pt-3">
+                  <button
+                    type="button"
+                    disabled={sendingSOAEmail}
+                    onClick={() => void handleSendSingleSOAEmail(selectedSOA, false)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/45 bg-sky-500/20 px-4 py-2 text-xs font-bold text-sky-100 hover:bg-sky-500/35 disabled:opacity-50"
+                  >
+                    <MailIcon className="h-4 w-4 text-sky-300" />
+                    {sendingSOAEmail ? "Sending..." : "Email SOA"}
+                  </button>
+                  {selectedSOA.balance > 0 &&
+                    selectedSOA.status.toLowerCase() === "overdue" && (
+                      <button
+                        type="button"
+                        disabled={sendingReminders}
+                        onClick={() => void handleSendOverdueReminders(selectedSOA.soa_id, true)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-4 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/35 disabled:opacity-50"
+                      >
+                        <MailIcon className="h-4 w-4 text-amber-300" />
+                        {sendingReminders ? "Sending..." : "Send Overdue Reminder Email Now"}
+                      </button>
+                    )}
+                </div>
+              )}
             </div>
           </div>
         </div>

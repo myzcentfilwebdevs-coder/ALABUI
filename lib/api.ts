@@ -68,6 +68,7 @@ export const DASHBOARD_ENDPOINTS = {
   soaFees: `${API_BASE_URL}/api/soa/fees`,
   soaFeeById: (feeId: number | string) => `${API_BASE_URL}/api/soa/fees/${feeId}`,
   soaItems: (soaId: number | string) => `${API_BASE_URL}/api/soa/${soaId}/items`,
+  soaSendEmail: (soaId: number | string) => `${API_BASE_URL}/api/soa/${soaId}/send-email`,
   soaComputePreview: `${API_BASE_URL}/api/soa/compute-preview`,
   soaGenerateMonthly: `${API_BASE_URL}/api/soa/generate-monthly`,
   soaSendOverdueReminders: `${API_BASE_URL}/api/soa/send-overdue-reminders`,
@@ -3872,10 +3873,23 @@ export async function generateMonthlySOAs(payload: {
   });
 }
 
-export async function deleteSOA(soaId: number) {
-  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaById(soaId), {
+export async function deleteSOA(soaId: number, sendEmail = true) {
+  const url = sendEmail
+    ? DASHBOARD_ENDPOINTS.soaById(soaId)
+    : `${DASHBOARD_ENDPOINTS.soaById(soaId)}?send_email=false`;
+  return authRequest<Record<string, unknown> & { email_recipients_sent?: number }>(url, {
     method: "DELETE",
   });
+}
+
+export async function sendSOAEmail(soaId: number, payload?: { revised?: boolean }) {
+  return authRequest<{ message?: string; sent?: number; failed?: number }>(
+    DASHBOARD_ENDPOINTS.soaSendEmail(soaId),
+    {
+      method: "POST",
+      body: { revised: Boolean(payload?.revised) },
+    }
+  );
 }
 
 export async function submitSOAPayment(
