@@ -112,6 +112,18 @@ function getBillingPeriodSuggestions(): string[] {
   return [thisMonth, nextMonth];
 }
 
+function cloneDraftItems(items: DraftSOAItem[], prefix: string): DraftSOAItem[] {
+  const stamp = Date.now();
+  return items.map((it, idx) => ({
+    ...it,
+    key: `${prefix}-${idx}-${stamp}-${Math.random().toString(36).slice(2, 6)}`,
+  }));
+}
+
+function sumDraftItems(items: DraftSOAItem[]): number {
+  return items.reduce((sum, it) => sum + (Number(it.fee) || 0), 0);
+}
+
 function statusPillClass(status: string): string {
   const s = status.toLowerCase();
   if (s === "paid") return "border-emerald-400/50 bg-emerald-500/20 text-emerald-300";
@@ -153,17 +165,19 @@ export default function SOAManager({
   const [deletingFee, setDeletingFee] = useState<SOAFeeItem | null>(null);
   const [deletingFeeBusy, setDeletingFeeBusy] = useState<boolean>(false);
 
-  // Create SOA modal state (Parent-first -> Linked Players)
+  // Create SOA modal state (Parent-first -> Linked Players -> Per-Player Fees)
   const [createOpen, setCreateOpen] = useState<boolean>(false);
   const [createParentId, setCreateParentId] = useState<string>("");
   const [parentLinkedPlayers, setParentLinkedPlayers] = useState<LinkedPlayer[]>([]);
   const [loadingParentPlayers, setLoadingParentPlayers] = useState<boolean>(false);
   const [selectedPlayerIds, setSelectedPlayerIds] = useState<number[]>([]);
+  const [activeFeePlayerId, setActiveFeePlayerId] = useState<number | null>(null);
+  const [defaultDraftItems, setDefaultDraftItems] = useState<DraftSOAItem[]>([]);
+  const [itemsByPlayer, setItemsByPlayer] = useState<Record<number, DraftSOAItem[]>>({});
   const [createPeriod, setCreatePeriod] = useState<string>("");
   const [periodSuggestions, setPeriodSuggestions] = useState<string[]>([]);
   const [createDueDate, setCreateDueDate] = useState<string>("");
   const [createNotes, setCreateNotes] = useState<string>("");
-  const [createItems, setCreateItems] = useState<DraftSOAItem[]>([]);
   const [creating, setCreating] = useState<boolean>(false);
 
   // Statement Detail & Payment modal state
@@ -284,9 +298,20 @@ export default function SOAManager({
       const list = Array.from(merged.values());
       setParentLinkedPlayers(list);
       // Auto-select first linked player so 1-child parents are ready in 1 click
-      setSelectedPlayerIds(list.length > 0 ? [list[0].player_user_id] : []);
+      if (list.length > 0) {
+        const firstId = list[0].player_user_id;
+        setSelectedPlayerIds([firstId]);
+        setActiveFeePlayerId(firstId);
+        setItemsByPlayer({
+          [firstId]: cloneDraftItems(defaultDraftItems, `p${firstId}`),
+        });
+      } else {
+        setSelectedPlayerIds([]);
+        setActiveFeePlayerId(null);
+        setItemsByPlayer({});
+      }
     },
-    [players, rosterById]
+    [players, rosterById, defaultDraftItems]
   );
 
   function openCreateModal(preselectedFee?: SOAFeeItem) {
@@ -295,45 +320,128 @@ export default function SOAManager({
     setCreateParentId("");
     setParentLinkedPlayers([]);
     setSelectedPlayerIds([]);
+    setActiveFeePlayerId(null);
+    setItemsByPlayer({});
     setLoadingParentPlayers(false);
     setCreatePeriod(suggestions[0] || "");
     setCreateDueDate(getLocalTodayISO());
     setCreateNotes("");
 
-    if (preselectedFee) {
-      setCreateItems([
-        {
-          key: `fee-${preselectedFee.fee_id}-${Date.now()}`,
-          feeId: preselectedFee.fee_id,
-          add: preselectedFee.name,
-          fee: String(preselectedFee.fee),
-        },
-      ]);
-    } else if (clubFees.length > 0) {
-      setCreateItems([
-        {
-          key: `fee-${clubFees[0].fee_id}-${Date.now()}`,
-          feeId: clubFees[0].fee_id,
-          add: clubFees[0].name,
-          fee: String(clubFees[0].fee),
-        },
-      ]);
-    } else {
-      setCreateItems([{ key: `custom-${Date.now()}`, feeId: null, add: "", fee: "" }]);
-    }
+    const initialItems: DraftSOAItem[] = preselectedFee
+      ? [
+          {
+            key: `fee-${preselectedFee.fee_id}-${Date.now()}`,
+            feeId: preselectedFee.fee_id,
+            add: preselectedFee.name,
+            fee: String(preselectedFee.fee),
+          },
+        ]
+      : clubFees.length > 0
+      ? [
+          {
+            key: `fee-${clubFees[0].fee_id}-${Date.now()}`,
+            feeId: clubFees[0].fee_id,
+            add: clubFees[0].name,
+            fee: String(clubFees[0].fee),
+          },
+        ]
+      : [{ key: `custom-${Date.now()}`, feeId: null, add: "", fee: "" }];
+
+    setDefaultDraftItems(initialItems);
     setCreateOpen(true);
   }
 
+  const effectiveFeePlayerId = useMemo(() => {
+    if (activeFeePlayerId !== null && selectedPlayerIds.includes(activeFeePlayerId)) {
+      return activeFeePlayerId;
+    }
+    return selectedPlayerIds[0] ?? null;
+  }, [activeFeePlayerId, selectedPlayerIds]);
+
+  const currentDraftItems = useMemo(() => {
+    if (effectiveFeePlayerId === null) return defaultDraftItems;
+    return itemsByPlayer[effectiveFeePlayerId] ?? defaultDraftItems;
+  }, [effectiveFeePlayerId, itemsByPlayer, defaultDraftItems]);
+
+  function updateCurrentDraftItems(updater: (prev: DraftSOAItem[]) => DraftSOAItem[]) {
+    if (effectiveFeePlayerId === null) {
+      setDefaultDraftItems((prev) => updater(prev));
+      return;
+    }
+    const targetId = effectiveFeePlayerId;
+    setItemsByPlayer((prev) => {
+      const base = prev[targetId] ?? cloneDraftItems(defaultDraftItems, `p${targetId}`);
+      return {
+        ...prev,
+        [targetId]: updater(base),
+      };
+    });
+  }
+
   function toggleLinkedPlayerSelection(playerUserId: number) {
-    setSelectedPlayerIds((prev) =>
-      prev.includes(playerUserId)
-        ? prev.filter((id) => id !== playerUserId)
-        : [...prev, playerUserId]
-    );
+    const alreadySelected = selectedPlayerIds.includes(playerUserId);
+    if (alreadySelected) {
+      const nextIds = selectedPlayerIds.filter((id) => id !== playerUserId);
+      setSelectedPlayerIds(nextIds);
+      if (activeFeePlayerId === playerUserId) {
+        setActiveFeePlayerId(nextIds[0] ?? null);
+      }
+      return;
+    }
+
+    const nextIds = [...selectedPlayerIds, playerUserId];
+    setSelectedPlayerIds(nextIds);
+    setItemsByPlayer((prev) => {
+      if (prev[playerUserId]) return prev;
+      return {
+        ...prev,
+        [playerUserId]: cloneDraftItems(defaultDraftItems, `p${playerUserId}`),
+      };
+    });
+    setActiveFeePlayerId(playerUserId);
+  }
+
+  function selectAllLinkedPlayers() {
+    const allIds = parentLinkedPlayers.map((c) => c.player_user_id);
+    if (selectedPlayerIds.length === allIds.length && allIds.length > 0) {
+      setSelectedPlayerIds([allIds[0]]);
+      setActiveFeePlayerId(allIds[0]);
+      return;
+    }
+    setSelectedPlayerIds(allIds);
+    setItemsByPlayer((prev) => {
+      const next = { ...prev };
+      for (const id of allIds) {
+        if (!next[id]) {
+          next[id] = cloneDraftItems(defaultDraftItems, `p${id}`);
+        }
+      }
+      return next;
+    });
+    if (allIds.length > 0 && (activeFeePlayerId === null || !allIds.includes(activeFeePlayerId))) {
+      setActiveFeePlayerId(allIds[0]);
+    }
+  }
+
+  function applyActivePlayerFeesToAll() {
+    if (effectiveFeePlayerId === null || selectedPlayerIds.length < 2) return;
+    const source = currentDraftItems;
+    setItemsByPlayer((prev) => {
+      const next = { ...prev };
+      for (const id of selectedPlayerIds) {
+        if (id === effectiveFeePlayerId) continue;
+        next[id] = cloneDraftItems(source, `copy-${id}`);
+      }
+      return next;
+    });
+    setToast({
+      type: "success",
+      message: "Copied current fees to all selected players. You can still customize each one.",
+    });
   }
 
   function togglePresetFeeInDraft(cf: SOAFeeItem) {
-    setCreateItems((prev) => {
+    updateCurrentDraftItems((prev) => {
       const exists = prev.some((it) => it.feeId === cf.fee_id);
       if (exists) {
         return prev.filter((it) => it.feeId !== cf.fee_id);
@@ -352,7 +460,7 @@ export default function SOAManager({
   }
 
   function addCustomDraftRow() {
-    setCreateItems((prev) => [
+    updateCurrentDraftItems((prev) => [
       ...prev,
       {
         key: `custom-${Date.now()}-${Math.random()}`,
@@ -373,10 +481,20 @@ export default function SOAManager({
     [parentLinkedPlayers, selectedPlayerIds]
   );
 
-  const createTotal = useMemo(
-    () => createItems.reduce((sum, it) => sum + (Number(it.fee) || 0), 0),
-    [createItems]
+  const activeFeePlayer = useMemo(
+    () => selectedCreatePlayers.find((p) => p.player_user_id === effectiveFeePlayerId) ?? null,
+    [selectedCreatePlayers, effectiveFeePlayerId]
   );
+
+  const activePlayerTotal = useMemo(() => sumDraftItems(currentDraftItems), [currentDraftItems]);
+
+  const combinedCreateTotal = useMemo(() => {
+    if (selectedPlayerIds.length === 0) return activePlayerTotal;
+    return selectedPlayerIds.reduce((sum, pid) => {
+      const list = itemsByPlayer[pid] ?? defaultDraftItems;
+      return sum + sumDraftItems(list);
+    }, 0);
+  }, [selectedPlayerIds, itemsByPlayer, defaultDraftItems, activePlayerTotal]);
 
   async function handleCreateSOA(e: FormEvent) {
     e.preventDefault();
@@ -392,33 +510,52 @@ export default function SOAManager({
       setToast({ type: "error", message: "Billing period and due date are required." });
       return;
     }
-    const validItems = createItems
-      .map((it) => ({
-        description: it.add.trim(),
-        amount: Math.max(0, Number(it.fee) || 0),
-      }))
-      .filter((it) => it.description !== "");
 
-    if (validItems.length === 0) {
-      setToast({ type: "error", message: "Select or enter at least one fee item." });
-      return;
+    const payloadsByPlayer: Array<{
+      playerId: number;
+      playerName: string;
+      items: Array<{ description: string; amount: number }>;
+    }> = [];
+
+    for (const pid of selectedPlayerIds) {
+      const rawList = itemsByPlayer[pid] ?? defaultDraftItems;
+      const validItems = rawList
+        .map((it) => ({
+          description: it.add.trim(),
+          amount: Math.max(0, Number(it.fee) || 0),
+        }))
+        .filter((it) => it.description !== "");
+
+      const playerName =
+        parentLinkedPlayers.find((p) => p.player_user_id === pid)?.full_name || `Player #${pid}`;
+
+      if (validItems.length === 0) {
+        setActiveFeePlayerId(pid);
+        setToast({
+          type: "error",
+          message: `Select or enter at least one fee for ${playerName}, or uncheck them in Step 1.`,
+        });
+        return;
+      }
+
+      payloadsByPlayer.push({ playerId: pid, playerName, items: validItems });
     }
 
     setCreating(true);
     let createdCount = 0;
     let lastError = "";
-    for (const pid of selectedPlayerIds) {
+    for (const entry of payloadsByPlayer) {
       const res = await createSOA({
-        player_id: pid,
+        player_id: entry.playerId,
         billing_period: createPeriod.trim(),
         due_date: createDueDate.trim(),
         notes: createNotes.trim(),
-        items: validItems,
+        items: entry.items,
       });
       if (res.ok) {
         createdCount += 1;
       } else {
-        lastError = res.message || "Failed to create SOA.";
+        lastError = res.message || `Failed to create SOA for ${entry.playerName}.`;
       }
     }
     setCreating(false);
@@ -426,13 +563,13 @@ export default function SOAManager({
     if (createdCount > 0) {
       setCreateOpen(false);
       setActiveTab("statements");
-      const firstPlayerName = selectedCreatePlayers[0]?.full_name || "player";
+      const firstPlayerName = payloadsByPlayer[0]?.playerName || "player";
       setToast({
         type: "success",
         message:
           createdCount === 1
             ? `Statement of Account issued for ${firstPlayerName}.`
-            : `Issued ${createdCount} Statements of Account${
+            : `Issued ${createdCount} customized Statements of Account${
                 selectedCreateParent ? ` under ${selectedCreateParent.full_name}` : ""
               }.`,
       });
@@ -1634,13 +1771,7 @@ export default function SOAManager({
                       {parentLinkedPlayers.length > 1 && !loadingParentPlayers && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setSelectedPlayerIds(
-                              selectedPlayerIds.length === parentLinkedPlayers.length
-                                ? [parentLinkedPlayers[0].player_user_id]
-                                : parentLinkedPlayers.map((c) => c.player_user_id)
-                            )
-                          }
+                          onClick={selectAllLinkedPlayers}
                           className="text-[11px] font-bold text-sky-300 transition hover:text-white"
                         >
                           {selectedPlayerIds.length === parentLinkedPlayers.length
@@ -1777,34 +1908,96 @@ export default function SOAManager({
                 </div>
               </div>
 
-              {/* Step 3: Select Charges */}
+              {/* Step 3: Select Charges (Independent per player when multiple siblings are selected!) */}
               <div className="space-y-3 rounded-xl border border-blue-400/20 bg-[#040f30]/60 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/25 text-[10px] font-extrabold text-sky-200">
                       3
                     </span>
-                    <span className="text-xs font-bold text-white">Select Fees &amp; Charges</span>
+                    <span className="text-xs font-bold text-white">
+                      {selectedCreatePlayers.length > 1
+                        ? "Customize Fees per Player"
+                        : activeFeePlayer
+                        ? `Select Fees for ${activeFeePlayer.full_name}`
+                        : "Select Fees & Charges"}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={addCustomDraftRow}
-                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/30"
-                  >
-                    <PlusIcon className="h-3 w-3" />
-                    Custom Charge
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {selectedCreatePlayers.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={applyActivePlayerFeesToAll}
+                        className="rounded-lg border border-blue-400/35 bg-blue-500/15 px-2.5 py-1 text-[10.5px] font-bold text-blue-200 hover:bg-blue-500/30 hover:text-white"
+                      >
+                        Copy to All Selected
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={addCustomDraftRow}
+                      className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/30"
+                    >
+                      <PlusIcon className="h-3 w-3" />
+                      Custom Charge
+                    </button>
+                  </div>
                 </div>
+
+                {/* Per-Player Tabs when 2+ siblings are selected */}
+                {selectedCreatePlayers.length > 1 && (
+                  <div className="space-y-1.5">
+                    <p className="text-[10.5px] text-blue-200/75">
+                      Each player can have different charges (e.g., Kit only for Player 2):
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedCreatePlayers.map((child) => {
+                        const isActiveTab = child.player_user_id === effectiveFeePlayerId;
+                        const childItems =
+                          itemsByPlayer[child.player_user_id] ?? defaultDraftItems;
+                        const childSub = sumDraftItems(childItems);
+                        return (
+                          <button
+                            key={`fee-tab-${child.player_user_id}`}
+                            type="button"
+                            onClick={() => setActiveFeePlayerId(child.player_user_id)}
+                            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                              isActiveTab
+                                ? "border-sky-300 bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_14px_rgba(56,189,248,0.45)]"
+                                : "border-blue-400/25 bg-[#06184a]/80 text-blue-100 hover:border-sky-400/50 hover:text-white"
+                            }`}
+                          >
+                            <span className="truncate max-w-[140px]">
+                              {child.full_name}
+                              {child.is_scholar ? " ★" : ""}
+                            </span>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10.5px] ${
+                                isActiveTab
+                                  ? "bg-white/20 text-white"
+                                  : "bg-emerald-500/15 text-emerald-300"
+                              }`}
+                            >
+                              {formatPeso(childSub)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Clickable Saved Club Fee Toggle Cards */}
                 {clubFees.length > 0 && (
                   <div>
                     <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-emerald-300/90">
-                      Tap to Toggle Saved Club Fees
+                      {activeFeePlayer
+                        ? `Tap Fees for ${activeFeePlayer.full_name}`
+                        : "Tap to Toggle Saved Club Fees"}
                     </p>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {clubFees.map((cf) => {
-                        const checked = createItems.some((it) => it.feeId === cf.fee_id);
+                        const checked = currentDraftItems.some((it) => it.feeId === cf.fee_id);
                         return (
                           <button
                             key={`toggle-cf-${cf.fee_id}`}
@@ -1840,12 +2033,13 @@ export default function SOAManager({
 
                 {/* Editable Line Items */}
                 <div className="space-y-2">
-                  {createItems.length === 0 ? (
+                  {currentDraftItems.length === 0 ? (
                     <p className="rounded-lg border border-dashed border-blue-400/25 py-4 text-center text-xs text-blue-200/70">
-                      Tap a club fee above or click &ldquo;+ Custom Charge&rdquo; to add an item.
+                      Tap a club fee above or click &ldquo;+ Custom Charge&rdquo; to add an item
+                      {activeFeePlayer ? ` for ${activeFeePlayer.full_name}` : ""}.
                     </p>
                   ) : (
-                    createItems.map((it) => (
+                    currentDraftItems.map((it) => (
                       <div
                         key={it.key}
                         className="grid grid-cols-12 items-center gap-2 rounded-xl border border-blue-400/20 bg-[#06184a]/75 p-2"
@@ -1854,7 +2048,7 @@ export default function SOAManager({
                           type="text"
                           value={it.add}
                           onChange={(e) =>
-                            setCreateItems((prev) =>
+                            updateCurrentDraftItems((prev) =>
                               prev.map((row) =>
                                 row.key === it.key ? { ...row, add: e.target.value } : row
                               )
@@ -1869,7 +2063,7 @@ export default function SOAManager({
                           step="0.01"
                           value={it.fee}
                           onChange={(e) =>
-                            setCreateItems((prev) =>
+                            updateCurrentDraftItems((prev) =>
                               prev.map((row) =>
                                 row.key === it.key ? { ...row, fee: e.target.value } : row
                               )
@@ -1881,7 +2075,9 @@ export default function SOAManager({
                         <button
                           type="button"
                           onClick={() =>
-                            setCreateItems((prev) => prev.filter((row) => row.key !== it.key))
+                            updateCurrentDraftItems((prev) =>
+                              prev.filter((row) => row.key !== it.key)
+                            )
                           }
                           className="col-span-2 flex justify-center rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/20 sm:col-span-1"
                           aria-label="Remove item"
@@ -1893,23 +2089,35 @@ export default function SOAManager({
                   )}
                 </div>
 
-                {/* Live Total Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3.5 py-2.5">
-                  <div>
+                {/* Live Total Bar (Individual + Combined Breakdown for Siblings) */}
+                <div className="space-y-1.5 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3.5 py-2.5">
+                  {selectedCreatePlayers.length > 1 && (
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 border-b border-sky-400/20 pb-1.5 text-[11px] text-blue-100/90">
+                      {selectedCreatePlayers.map((child) => {
+                        const sub = sumDraftItems(
+                          itemsByPlayer[child.player_user_id] ?? defaultDraftItems
+                        );
+                        return (
+                          <span key={`sum-${child.player_user_id}`}>
+                            {child.full_name}:{" "}
+                            <strong className="font-mono text-white">{formatPeso(sub)}</strong>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-sky-200">
-                      {selectedPlayerIds.length > 1
-                        ? `Total per SOA (${selectedPlayerIds.length} players)`
+                      {selectedCreatePlayers.length > 1
+                        ? `Combined Total (${selectedCreatePlayers.length} SOAs)`
                         : "Total Amount Due"}
                     </span>
-                    {selectedPlayerIds.length > 1 && (
-                      <p className="text-[10.5px] text-blue-200/80">
-                        Combined total: {formatPeso(createTotal * selectedPlayerIds.length)}
-                      </p>
-                    )}
+                    <span className="font-mono text-base font-extrabold text-white">
+                      {formatPeso(
+                        selectedCreatePlayers.length > 1 ? combinedCreateTotal : activePlayerTotal
+                      )}
+                    </span>
                   </div>
-                  <span className="font-mono text-base font-extrabold text-white">
-                    {formatPeso(createTotal)}
-                  </span>
                 </div>
               </div>
 
