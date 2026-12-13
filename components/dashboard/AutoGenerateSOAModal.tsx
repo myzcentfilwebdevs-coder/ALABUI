@@ -63,6 +63,7 @@ export default function AutoGenerateSOAModal({
   const [search, setSearch] = useState<string>("");
   const [skipZeroNonScholar, setSkipZeroNonScholar] = useState<boolean>(false);
   const [savePlanChanges, setSavePlanChanges] = useState<boolean>(true);
+  const [chargeExcessOverBundle, setChargeExcessOverBundle] = useState<boolean>(true);
 
   const [preview, setPreview] = useState<AutoSOAPreviewResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -159,18 +160,48 @@ export default function AutoGenerateSOAModal({
           mode,
           feeId: null,
           amount: 0,
+          baseAmount: 0,
+          bundleSessions: null as number | null,
+          excessSessions: 0,
+          excessFee: 0,
+          excessItem: null as { add: string; fee: number } | null,
           label: "Full Scholar (Waived)",
         };
       }
       if (mode === "bundle") {
         const b = bundles.find((x) => x.fee_id === feeId);
         if (b) {
+          const bundleSessions = b.sessions && b.sessions > 0 ? b.sessions : null;
+          const excessSessions =
+            bundleSessions && row.attended_sessions > bundleSessions
+              ? row.attended_sessions - bundleSessions
+              : 0;
+          const excessFee =
+            chargeExcessOverBundle && excessSessions > 0 && effectivePerSessionRate > 0
+              ? Math.round(excessSessions * effectivePerSessionRate * 100) / 100
+              : 0;
+          const totalAmount = Math.round((b.fee + excessFee) * 100) / 100;
+          const excessItem =
+            excessFee > 0
+              ? {
+                  add: `Excess Training Sessions (${excessSessions} extra × ${formatPeso(effectivePerSessionRate)})`,
+                  fee: excessFee,
+                }
+              : null;
+
           return {
             mode,
             feeId: b.fee_id,
-            amount: b.fee,
-            label: b.sessions
-              ? `${b.name} (Fixed • ${b.sessions} sess)`
+            amount: totalAmount,
+            baseAmount: b.fee,
+            bundleSessions,
+            excessSessions,
+            excessFee,
+            excessItem,
+            label: bundleSessions
+              ? excessFee > 0
+                ? `${b.name} (${bundleSessions} sess) + ${excessSessions} excess × ${formatPeso(effectivePerSessionRate)}`
+                : `${b.name} (Fixed • ${bundleSessions} sess)`
               : `${b.name} (Fixed Bundle)`,
           };
         }
@@ -180,10 +211,15 @@ export default function AutoGenerateSOAModal({
         mode: "per_session" as const,
         feeId: Number(perSessionFeeId) || null,
         amount: amt,
+        baseAmount: amt,
+        bundleSessions: null as number | null,
+        excessSessions: 0,
+        excessFee: 0,
+        excessItem: null as { add: string; fee: number } | null,
         label: `${row.attended_sessions} × ${formatPeso(effectivePerSessionRate)}`,
       };
     },
-    [overrides, bundles, effectivePerSessionRate, perSessionFeeId]
+    [overrides, bundles, effectivePerSessionRate, perSessionFeeId, chargeExcessOverBundle]
   );
 
   const ageOptions = useMemo(() => {
@@ -300,6 +336,7 @@ export default function AutoGenerateSOAModal({
           mode: calc.mode,
           fee_id: calc.feeId,
           save_plan_to_player: Boolean(savePlanChanges && ov?.changed && !r.is_scholar),
+          ...(calc.excessItem ? { extra_items: [calc.excessItem] } : {}),
         };
       });
 
@@ -356,7 +393,11 @@ export default function AutoGenerateSOAModal({
                 Auto-Generate Monthly SOA (Bundle &amp; Per-Session)
               </h3>
               <p className="text-xs text-blue-200/75">
-                Bundle players get their fixed price; non-bundle players compute{" "}
+                Bundle players get their fixed price{" "}
+                <span className="font-semibold text-amber-200">
+                  (+ excess sessions × Per-Session Rate)
+                </span>
+                ; non-bundle players compute{" "}
                 <span className="font-semibold text-sky-300">
                   Attended (Present + Late) × Per-Session Rate
                 </span>
@@ -459,7 +500,8 @@ export default function AutoGenerateSOAModal({
               <div className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3.5 py-2.5 text-xs text-amber-100">
                 <strong>Tip:</strong> Set a <strong>Per-Session Rate (₱)</strong> above (or add a{" "}
                 <strong>Per-Session</strong> fee in <strong>Club Fees</strong>) so non-bundle
-                players auto-compute <code className="font-mono">attended × rate</code>.
+                players and <strong>excess sessions above a bundle</strong> auto-compute{" "}
+                <code className="font-mono">sessions × rate</code>.
               </div>
             )}
 
@@ -498,7 +540,16 @@ export default function AutoGenerateSOAModal({
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-amber-100">
+                  <input
+                    type="checkbox"
+                    checked={chargeExcessOverBundle}
+                    onChange={(e) => setChargeExcessOverBundle(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-amber-400"
+                  />
+                  Charge excess over bundle
+                </label>
                 <label className="inline-flex cursor-pointer items-center gap-1.5 text-blue-100">
                   <input
                     type="checkbox"
@@ -623,6 +674,17 @@ export default function AutoGenerateSOAModal({
                                   {row.present_count}P / {row.late_count}L
                                 </p>
                               )}
+                              {calc.mode === "bundle" && calc.excessSessions > 0 && (
+                                <span
+                                  className={`mt-1 inline-flex rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                    calc.excessFee > 0
+                                      ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                                      : "border-amber-400/35 bg-amber-500/10 text-amber-200/90"
+                                  }`}
+                                >
+                                  +{calc.excessSessions} excess
+                                </span>
+                              )}
                             </td>
                             <td className="px-2 py-2.5">
                               <CustomSelect
@@ -667,6 +729,23 @@ export default function AutoGenerateSOAModal({
                                 {formatPeso(calc.amount)}
                               </p>
                               <p className="text-[10px] text-blue-200/65">{calc.label}</p>
+                              {calc.mode === "bundle" && calc.excessSessions > 0 && (
+                                <p
+                                  className={`mt-0.5 text-[10px] font-semibold ${
+                                    calc.excessFee > 0
+                                      ? "text-amber-300"
+                                      : chargeExcessOverBundle
+                                      ? "text-rose-300"
+                                      : "text-blue-200/60"
+                                  }`}
+                                >
+                                  {calc.excessFee > 0
+                                    ? `Includes +${formatPeso(calc.excessFee)} excess`
+                                    : chargeExcessOverBundle
+                                    ? `Set Per-Session Rate to bill +${calc.excessSessions} excess`
+                                    : `+${calc.excessSessions} over bundle (waived)`}
+                                </p>
+                              )}
                             </td>
                             <td className="py-2.5 pl-2 pr-3 text-right whitespace-nowrap">
                               {row.already_has_soa ? (

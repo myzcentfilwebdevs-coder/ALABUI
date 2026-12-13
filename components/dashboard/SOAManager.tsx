@@ -2133,8 +2133,9 @@ export default function SOAManager({
 
               {newFeeBillingType === "bundle" && (
                 <p className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-100">
-                  Players who avail this bundle are always billed the <strong>fixed price</strong>{" "}
-                  during Auto-Generate SOA (even if they attend extra sessions).
+                  Players who avail this bundle are billed the <strong>fixed price</strong> for the
+                  bundle&apos;s sessions; extra sessions attended beyond the bundle are automatically
+                  billed at the <strong>Per-Session Rate</strong> (toggleable in Auto-Generate SOA).
                 </p>
               )}
               {newFeeBillingType === "per_session" && (
