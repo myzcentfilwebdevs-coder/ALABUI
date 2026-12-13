@@ -715,6 +715,22 @@ export default function PlayersManager({
     return Array.from(set);
   }, [roster, myChildren]);
 
+  const rosterBreakdown = useMemo(() => {
+    const baseList = isParent ? myChildren : roster;
+    const divisionCounts = divisionOptions.map((div) => ({
+      division: div,
+      count: baseList.filter((p) => p.age_category === div).length,
+    }));
+    const bundleCount = baseList.filter(
+      (p) => !p.is_scholar && Boolean(p.training_fee_id)
+    ).length;
+    return {
+      divisionCounts,
+      bundleCount,
+      perSessionCount: Math.max(0, kpi.regularCount - bundleCount),
+    };
+  }, [isParent, myChildren, roster, divisionOptions, kpi.regularCount]);
+
   const positionOptions = useMemo(() => {
     const set = new Set<string>(DEFAULT_POSITIONS);
     for (const p of [...roster, ...myChildren]) {
@@ -1126,9 +1142,9 @@ export default function PlayersManager({
       )}
 
       {/* ==================== MAIN 2-COLUMN WORKSPACE (TABLE + QUICK STATS) ==================== */}
-      <div className="grid gap-5 xl:grid-cols-12">
+      <div className="grid gap-5 xl:grid-cols-12 xl:items-start">
         {/* LEFT (9/12): Player List Table / Parents Directory */}
-        <div className="dash-card flex flex-col overflow-hidden rounded-2xl xl:col-span-9">
+        <div className="dash-card flex min-w-0 flex-col overflow-hidden rounded-2xl xl:col-span-9">
           {/* Card Header + View Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-400/20 px-5 py-4">
             <div className="flex flex-wrap items-center gap-3">
@@ -1952,9 +1968,10 @@ export default function PlayersManager({
           )}
         </div>
 
-        {/* RIGHT (3/12): Quick Stats Card with Glowing Attendance Rate Ring */}
-        <div className="dash-card flex flex-col justify-between rounded-2xl p-5 xl:col-span-3">
-          <div>
+        {/* RIGHT (3/12): Sticky Compact Quick Stats + Roster Breakdown (no awkward empty gap) */}
+        <div className="min-w-0 space-y-4 xl:sticky xl:top-20 xl:col-span-3">
+          {/* Quick Stats Card */}
+          <div className="dash-card rounded-2xl p-5">
             <div className="flex items-center gap-2.5 border-b border-blue-400/15 pb-3.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/35">
                 <BarChartIcon className="h-4 w-4" />
@@ -1963,7 +1980,7 @@ export default function PlayersManager({
             </div>
 
             {/* Glowing Circular Attendance Rate Donut */}
-            <div className="flex flex-col items-center py-6 text-center">
+            <div className="flex flex-col items-center py-5 text-center">
               <div className="relative flex h-32 w-32 items-center justify-center">
                 <svg
                   className="h-full w-full -rotate-90 drop-shadow-[0_0_14px_rgba(56,189,248,0.55)]"
@@ -2007,28 +2024,122 @@ export default function PlayersManager({
                   : "Awaiting attendance logs"}
               </p>
             </div>
+
+            {/* Breakdown Rows (Present & Absent Only) */}
+            <div className="space-y-2.5 border-t border-blue-400/15 pt-4 text-xs">
+              <QuickStatRow
+                icon={<CheckIcon className="h-3.5 w-3.5" />}
+                iconClass="bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40"
+                label="Present"
+                count={quickStats.present}
+              />
+              <QuickStatRow
+                icon={<CloseIcon className="h-3.5 w-3.5" />}
+                iconClass="bg-rose-500/20 text-rose-300 ring-1 ring-rose-400/40"
+                label="Absent"
+                count={quickStats.absent}
+              />
+              <QuickStatRow
+                icon={<InfoIcon className="h-3.5 w-3.5" />}
+                iconClass="bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
+                label="Total Logs"
+                count={quickStats.total}
+              />
+            </div>
           </div>
 
-          {/* Breakdown Rows (Present & Absent Only) */}
-          <div className="space-y-3 border-t border-blue-400/15 pt-4 text-xs">
-            <QuickStatRow
-              icon={<CheckIcon className="h-3.5 w-3.5" />}
-              iconClass="bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40"
-              label="Present"
-              count={quickStats.present}
-            />
-            <QuickStatRow
-              icon={<CloseIcon className="h-3.5 w-3.5" />}
-              iconClass="bg-rose-500/20 text-rose-300 ring-1 ring-rose-400/40"
-              label="Absent"
-              count={quickStats.absent}
-            />
-            <QuickStatRow
-              icon={<InfoIcon className="h-3.5 w-3.5" />}
-              iconClass="bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/40"
-              label="Total Logs"
-              count={quickStats.total}
-            />
+          {/* Roster Breakdown Card (Divisions + Billing & Parent Link Summary) */}
+          <div className="dash-card space-y-4 rounded-2xl p-4">
+            <div className="flex items-center justify-between gap-2 border-b border-blue-400/15 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/20 text-sky-300 ring-1 ring-blue-400/35">
+                  <UsersIcon className="h-3.5 w-3.5" />
+                </span>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+                  Roster Breakdown
+                </h3>
+              </div>
+              {divisionFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDivisionFilter("all");
+                    setPage(1);
+                  }}
+                  className="text-[10.5px] font-bold text-sky-300 hover:text-white"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            {/* Clickable Age Divisions */}
+            <div>
+              <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-blue-200/70">
+                By Team (Tap to Filter)
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {rosterBreakdown.divisionCounts.map(({ division, count }) => {
+                  const active = divisionFilter === division;
+                  return (
+                    <button
+                      key={division}
+                      type="button"
+                      onClick={() => {
+                        setDivisionFilter(active ? "all" : division);
+                        setPage(1);
+                      }}
+                      className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? "border-sky-300/80 bg-sky-500/25 text-white shadow-[0_0_12px_rgba(56,189,248,0.35)]"
+                          : "border-blue-400/20 bg-[#040f30]/80 text-blue-100 hover:border-sky-400/45 hover:text-white"
+                      }`}
+                    >
+                      <span>{division}</span>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] ${
+                          active
+                            ? "bg-white/20 text-white"
+                            : "bg-blue-900/75 text-sky-300"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Player Type & Parent Link Summary */}
+            <div className="space-y-2 border-t border-blue-400/15 pt-3 text-xs">
+              <div className="flex items-center justify-between text-blue-100">
+                <span className="text-blue-200/80">★ Full Scholars</span>
+                <span className="font-bold text-amber-300">{kpi.scholarCount}</span>
+              </div>
+              <div className="flex items-center justify-between text-blue-100">
+                <span className="text-blue-200/80">Regular Players</span>
+                <span className="font-bold text-white">{kpi.regularCount}</span>
+              </div>
+              {isAdmin && bundleFees.length > 0 && (
+                <div className="flex items-center justify-between text-blue-100">
+                  <span className="text-blue-200/80">On Bundle Plan</span>
+                  <span className="font-bold text-emerald-300">{rosterBreakdown.bundleCount}</span>
+                </div>
+              )}
+              {!isParent && (
+                <>
+                  <div className="flex items-center justify-between text-blue-100">
+                    <span className="text-blue-200/80">Linked to Parent</span>
+                    <span className="font-bold text-sky-300">{kpi.linkedPlayersCount}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-blue-100">
+                    <span className="text-blue-200/80">Unlinked Players</span>
+                    <span className="font-bold text-rose-300">{kpi.unlinkedPlayers}</span>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
