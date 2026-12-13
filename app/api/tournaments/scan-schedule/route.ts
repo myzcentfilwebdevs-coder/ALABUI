@@ -167,29 +167,31 @@ function buildVisionPrompt(params: {
   const { targetCategory, teamFilter, defaultDate, tournamentTitle } = params;
 
   const categoryInstruction = targetCategory
-    ? `- FOCUS ONLY on the division/category matching "${targetCategory}" (match flexible spellings such as "${targetCategory}", without hyphens, abbreviated like "U15G", "15U Girls", "Under 15 Girls", etc.). Ignore matches belonging to completely unrelated divisions.`
-    : `- Extract matches from all divisions/categories visible in the schedule photo.`;
+    ? `- If the photo contains multiple divisions, focus on the division matching "${targetCategory}" (match flexible spellings like "${targetCategory}", without hyphens, "U15G", "15U Girls", "Under 15 Girls", etc.).
+- IMPORTANT: If the photo is already cropped or does NOT print any division label on it, treat ALL matches in the photo as "${targetCategory}" and extract EVERY SINGLE match row visible.`
+    : `- Extract EVERY match from ALL divisions/categories visible in the schedule photo.`;
 
   const teamInstruction = teamFilter
     ? `- FILTER ONLY matches where the team "${teamFilter}" is playing (match variations like "ALAB", "ALAB FC", "Alab Football Club", "Alab A", "Alab B", "Alab Blue", "Alab White", etc.).
-- ALWAYS put our club team name (e.g. "ALAB FC" or "ALAB FC A" if a specific squad letter/color is printed) in "home_team", and put the OTHER club/opponent name in "opponent".`
-    : `- Include ALL matches visible in the target division(s). Put the first listed team in "home_team" and the second team in "opponent".`;
+- Put our club team name (e.g. "ALAB FC" or "ALAB FC A") in "home_team", and put the OTHER club/opponent name in "opponent".`
+    : `- IMPORTANT: Extract ALL matches between ALL teams visible in the image — NOT just ALAB FC! Include EVERY matchup in the schedule (both ALAB matches and matches between other teams/clubs).
+- Put the exact FIRST / LEFT team name printed in "home_team" and the exact SECOND / RIGHT team name printed in "opponent". Never replace another club's name with "ALAB FC".`;
 
-  return `You are an expert football (soccer) tournament schedule extractor for ALAB Football Club.
+  return `You are an expert football (soccer) tournament schedule extractor.
 Analyze the uploaded image of a tournament schedule (it may be a phone camera photo of printed paper, a Messenger/Facebook screenshot, a multi-column table, or a fixture sheet).
 
 Tournament context:
-- Tournament: ${tournamentTitle || "ALAB FC Tournament"}
+- Tournament: ${tournamentTitle || "Football Tournament"}
 - Default match date (use if no date is printed on the photo): ${defaultDate || "unknown"}
 
 Strict extraction rules:
 ${categoryInstruction}
 ${teamInstruction}
-- Read EVERY row and column carefully (Time, Pitch/Field, Game #, Team A vs Team B, Division/Category, Group/Stage).
+- Read EVERY row and column carefully (Time, Pitch/Field, Game #, Team A vs Team B, Division/Category, Group/Stage). Do NOT skip any match row.
 - If a time range is shown (e.g. "8:00 - 8:25 AM"), use the START time ("08:00") in 24-hour "HH:MM" format.
 - Convert 12-hour times accurately to 24-hour "HH:MM" (e.g. "1:30 PM" -> "13:30", "8:00 AM" -> "08:00").
 - If a date is printed (e.g. "Dec 14, 2026"), convert to "YYYY-MM-DD". Otherwise use "${defaultDate}".
-- Put the exact printed division/category name in "detected_category" (e.g. "U-15 Girls", "U-12 Boys", "U-10").
+- Put the exact printed division/category name in "detected_category" (e.g. "U-15 Girls", "U-12 Boys", "U-8"). If none is printed, use "${targetCategory || "U-12"}".
 - Put any printed game number in "game_label" (e.g. "Game 1", "Match 4"). If none is printed, number them sequentially ("Game 1", "Game 2", ...).
 - Put field/pitch info in "pitch" (e.g. "Pitch 1", "Field A"). Leave "" if not visible.
 - Put group/stage/extra details in "remarks" (e.g. "Group A", "Eliminations", "Quarterfinals"). Leave "" if none.
@@ -201,8 +203,8 @@ Return ONLY a valid JSON object matching this exact schema (no markdown, no extr
   "matches": [
     {
       "game_label": "Game 1",
-      "home_team": "ALAB FC",
-      "opponent": "Opponent Club Name",
+      "home_team": "${teamFilter ? "ALAB FC" : "Team A Name"}",
+      "opponent": "${teamFilter ? "Opponent Club Name" : "Team B Name"}",
       "match_date": "${defaultDate || "2026-12-13"}",
       "match_time": "08:30",
       "pitch": "Pitch 1",
@@ -604,7 +606,7 @@ export async function POST(request: NextRequest) {
     if (!item || typeof item !== "object") return;
     const m = item as Record<string, unknown>;
     const opponent = String(m.opponent ?? "").trim();
-    const homeTeam = String(m.home_team ?? "").trim() || "ALAB FC";
+    const homeTeam = String(m.home_team ?? "").trim() || (teamFilter ? "ALAB FC" : "Team A");
     if (!opponent) return;
 
     const detectedCat =

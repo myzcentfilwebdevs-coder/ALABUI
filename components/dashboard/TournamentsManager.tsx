@@ -1292,7 +1292,7 @@ export default function TournamentsManager({
   const isSearchingMatches = matchSearch.trim().length > 0 || matchStatusFilter !== "all";
 
   return (
-    <div className="space-y-4">
+    <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-clip">
       {/* ==================== TOP STADIUM HERO BANNER (Matches Mockup!) ==================== */}
       <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] px-4 py-4 shadow-[0_16px_44px_-14px_rgba(37,99,235,0.6)] sm:px-6 sm:py-5">
         <Image
@@ -1469,7 +1469,7 @@ export default function TournamentsManager({
       {detail && (
         <>
           {/* ==================== HORIZONTAL TABS BAR (Schedule | Categories | Standings | Teams | Results | Settings) ==================== */}
-          <div className="sidebar-scroll flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="sidebar-scroll flex w-full min-w-0 max-w-full items-center gap-2 overflow-x-auto pb-1">
             {(
               [
                 { id: "schedule", label: "Schedule", icon: CalendarIcon },
@@ -1504,9 +1504,9 @@ export default function TournamentsManager({
 
           {/* ==================== CATEGORY PILLS + SEARCH + FILTER + REFRESH ==================== */}
           {activeTab !== "settings" && (
-            <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
               {/* Category Pills */}
-              <div className="sidebar-scroll flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <div className="sidebar-scroll flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-x-auto pb-0.5 lg:w-auto">
                 <button
                   type="button"
                   onClick={() => setSelectedCat("all")}
@@ -1594,11 +1594,11 @@ export default function TournamentsManager({
           )}
 
           {/* ==================== MAIN 2-COLUMN WORKSPACE ==================== */}
-          <div className="grid gap-5 xl:grid-cols-12">
+          <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
             {/* LEFT (8/12): Active Tab Content */}
-            <div className="space-y-4 xl:col-span-8">
+            <div className="min-w-0 space-y-4 xl:col-span-8">
               {activeTab === "schedule" && (
-                <div className="dash-card overflow-hidden rounded-2xl p-4 sm:p-5">
+                <div className="dash-card overflow-hidden rounded-2xl p-3 sm:p-5">
                   {/* Card Header + Status Legend */}
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-blue-400/15 pb-3.5">
                     <div className="flex items-center gap-2.5">
@@ -1680,21 +1680,21 @@ export default function TournamentsManager({
                             <button
                               type="button"
                               onClick={() => toggleCategoryAccordion(cat)}
-                              className="flex w-full items-center justify-between gap-3 bg-gradient-to-r from-[#081d59]/90 via-[#061748]/90 to-[#081d59]/90 px-4 py-3 text-left transition hover:brightness-110"
+                              className="flex w-full min-w-0 items-center justify-between gap-2 bg-gradient-to-r from-[#081d59]/90 via-[#061748]/90 to-[#081d59]/90 px-3 py-2.5 text-left transition hover:brightness-110 sm:gap-3 sm:px-4 sm:py-3"
                             >
-                              <div className="flex min-w-0 items-center gap-2.5">
+                              <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
                                 <span
-                                  className={`shrink-0 rounded-lg px-2.5 py-0.5 text-xs font-extrabold ${categoryBadgeStyle(cat)}`}
+                                  className={`shrink-0 rounded-lg px-2 py-0.5 text-[11px] font-extrabold sm:px-2.5 sm:text-xs ${categoryBadgeStyle(cat)}`}
                                 >
                                   {cat}
                                 </span>
-                                <span className="truncate text-sm font-bold text-white">
+                                <span className="truncate text-xs font-bold text-white sm:text-sm">
                                   {categoryFullLabel(cat)}
                                 </span>
                               </div>
 
-                              <div className="flex shrink-0 items-center gap-2.5">
-                                <span className="rounded-lg border border-sky-400/35 bg-blue-600/30 px-2.5 py-0.5 text-[11px] font-bold text-sky-200">
+                              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+                                <span className="rounded-lg border border-sky-400/35 bg-blue-600/30 px-2 py-0.5 text-[10.5px] font-bold text-sky-200 sm:px-2.5 sm:text-[11px]">
                                   {matches.length} {matches.length === 1 ? "Match" : "Matches"}
                                 </span>
                                 <ChevronDownIcon
@@ -1734,15 +1734,15 @@ export default function TournamentsManager({
                                     return (
                                       <div
                                         key={match.id}
-                                        className="space-y-2.5 px-4 py-3.5 transition hover:bg-blue-600/10"
+                                        className="space-y-2.5 px-3 py-3 transition hover:bg-blue-600/10 sm:px-4 sm:py-3.5"
                                       >
-                                        {/* Row 1: Full-Width Matchup (Never Truncates Team Names!) */}
-                                        <div className="flex flex-col items-stretch justify-between gap-2.5 sm:flex-row sm:items-center sm:gap-4">
-                                          <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:justify-end sm:text-right">
+                                        {/* Row 1: Full-Width Matchup (Never Truncates or Overflows Team Names!) */}
+                                        <div className="flex min-w-0 flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center sm:gap-4">
+                                          <div className="flex min-w-0 flex-1 items-center gap-2 sm:justify-end sm:gap-2.5 sm:text-right">
                                             <TeamCrest name={homeLabel} />
                                             <span
                                               title={homeLabel}
-                                              className="break-words text-sm font-bold leading-snug text-white"
+                                              className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs font-bold leading-snug text-white sm:flex-none sm:text-sm"
                                             >
                                               {homeLabel}
                                             </span>
@@ -1754,17 +1754,17 @@ export default function TournamentsManager({
                                                 {match.alab_score} - {match.opponent_score}
                                               </span>
                                             ) : (
-                                              <span className="rounded-md border border-blue-400/25 bg-blue-950/80 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-sky-200">
+                                              <span className="rounded-md border border-blue-400/25 bg-blue-950/80 px-2.5 py-0.5 text-[10.5px] font-extrabold uppercase tracking-wider text-sky-200 sm:text-[11px]">
                                                 VS
                                               </span>
                                             )}
                                           </div>
 
-                                          <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:justify-start sm:text-left">
+                                          <div className="flex min-w-0 flex-1 items-center gap-2 sm:justify-start sm:gap-2.5 sm:text-left">
                                             <TeamCrest name={match.opponent} />
                                             <span
                                               title={match.opponent}
-                                              className="break-words text-sm font-bold leading-snug text-blue-100"
+                                              className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs font-bold leading-snug text-blue-100 sm:flex-none sm:text-sm"
                                             >
                                               {match.opponent}
                                             </span>
@@ -2220,17 +2220,17 @@ export default function TournamentsManager({
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-3">
-                            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-white">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+                            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-white sm:text-sm">
                               <TeamCrest name={m.home_team} size="sm" />
-                              {m.home_team}
+                              <span className="break-words [overflow-wrap:anywhere]">{m.home_team}</span>
                             </span>
-                            <span className="rounded-lg border border-sky-400/50 bg-blue-600/60 px-3 py-0.5 font-mono text-sm font-extrabold text-white">
+                            <span className="shrink-0 rounded-lg border border-sky-400/50 bg-blue-600/60 px-2.5 py-0.5 font-mono text-xs font-extrabold text-white sm:px-3 sm:text-sm">
                               {m.alab_score ?? 0} - {m.opponent_score ?? 0}
                             </span>
-                            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-blue-100">
+                            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-blue-100 sm:text-sm">
                               <TeamCrest name={m.opponent} size="sm" />
-                              {m.opponent}
+                              <span className="break-words [overflow-wrap:anywhere]">{m.opponent}</span>
                             </span>
                           </div>
                         </div>
@@ -2327,9 +2327,9 @@ export default function TournamentsManager({
             </div>
 
             {/* RIGHT (4/12): Tournament Info + Quick Actions + Recent Updates (Matches Mockup!) */}
-            <div className="space-y-4 xl:col-span-4">
+            <div className="min-w-0 space-y-4 xl:col-span-4">
               {/* Card 1: Tournament Info */}
-              <div className="dash-card relative overflow-hidden rounded-2xl p-5">
+              <div className="dash-card relative overflow-hidden rounded-2xl p-4 sm:p-5">
                 <Image
                   src={alabBall}
                   alt=""
@@ -2400,20 +2400,20 @@ export default function TournamentsManager({
               </div>
 
               {/* Card 2: Quick Actions (2x2 Grid Matching Mockup!) */}
-              <div className="dash-card rounded-2xl p-5">
+              <div className="dash-card rounded-2xl p-4 sm:p-5">
                 <div className="mb-3.5 flex items-center gap-2">
                   <span className="text-amber-400">⚡</span>
                   <h3 className="text-sm font-bold text-white">Quick Actions</h3>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
                   {canCreate && (
                     <button
                       type="button"
                       onClick={() => setScanScheduleOpen(true)}
                       className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/50 bg-gradient-to-r from-emerald-600/85 to-teal-500/85 px-3 py-2.5 text-xs font-bold text-white shadow-[0_0_16px_rgba(16,185,129,0.35)] transition hover:from-emerald-500 hover:to-teal-400"
                     >
-                      <CameraIcon className="h-4 w-4" />
+                      <CameraIcon className="h-4 w-4 shrink-0" />
                       Scan Schedule Photo (AI)
                     </button>
                   )}
@@ -2422,10 +2422,10 @@ export default function TournamentsManager({
                     <button
                       type="button"
                       onClick={() => openAddMatchesModal()}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-3 py-2.5 text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.45)] transition hover:from-blue-500 hover:to-sky-400"
+                      className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-2.5 py-2.5 text-[11.5px] font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.45)] transition hover:from-blue-500 hover:to-sky-400 sm:px-3 sm:text-xs"
                     >
-                      <PlusIcon className="h-3.5 w-3.5" />
-                      Add Match
+                      <PlusIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Add Match</span>
                     </button>
                   )}
 
@@ -2435,29 +2435,29 @@ export default function TournamentsManager({
                       if (canManageRoster) void openAddRosterModal();
                       else setActiveTab("teams");
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/35 bg-blue-600/25 px-3 py-2.5 text-xs font-bold text-sky-100 transition hover:bg-blue-600/45 hover:text-white"
+                    className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-xl border border-sky-400/35 bg-blue-600/25 px-2.5 py-2.5 text-[11.5px] font-bold text-sky-100 transition hover:bg-blue-600/45 hover:text-white sm:px-3 sm:text-xs"
                   >
-                    <UsersIcon className="h-3.5 w-3.5" />
-                    Manage Teams
+                    <UsersIcon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Manage Teams</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setActiveTab("standings")}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-400/25 bg-[#06184c]/90 px-3 py-2.5 text-xs font-bold text-blue-100 transition hover:border-sky-400 hover:text-white"
+                    className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-xl border border-blue-400/25 bg-[#06184c]/90 px-2.5 py-2.5 text-[11.5px] font-bold text-blue-100 transition hover:border-sky-400 hover:text-white sm:px-3 sm:text-xs"
                   >
-                    <BarChartIcon className="h-3.5 w-3.5 text-sky-300" />
-                    View Standings
+                    <BarChartIcon className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                    <span className="truncate">Standings</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handleExportScheduleCsv}
                     disabled={detail.matches.length === 0}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-400/25 bg-[#06184c]/90 px-3 py-2.5 text-xs font-bold text-blue-100 transition hover:border-sky-400 hover:text-white disabled:opacity-45"
+                    className="inline-flex min-w-0 items-center justify-center gap-1.5 rounded-xl border border-blue-400/25 bg-[#06184c]/90 px-2.5 py-2.5 text-[11.5px] font-bold text-blue-100 transition hover:border-sky-400 hover:text-white disabled:opacity-45 sm:px-3 sm:text-xs"
                   >
-                    <DownloadIcon className="h-3.5 w-3.5 text-sky-300" />
-                    Export Schedule
+                    <DownloadIcon className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                    <span className="truncate">Export CSV</span>
                   </button>
                 </div>
               </div>
@@ -2960,14 +2960,14 @@ export default function TournamentsManager({
             onClick={() => setAddMatchesOpen(false)}
           />
           <div className="dash-card relative z-10 flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-sky-400/35 shadow-2xl">
-            <div className="flex shrink-0 items-center justify-between border-b border-blue-400/20 bg-gradient-to-r from-[#0a2368] to-[#07184a] px-5 py-4">
-              <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-blue-400/20 bg-gradient-to-r from-[#0a2368] to-[#07184a] px-3.5 py-3 sm:px-5 sm:py-4">
+              <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
                 <TeamCrest name="ALAB FC" />
-                <div>
-                  <h3 className="text-base font-bold text-white">
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-bold text-white sm:text-base">
                     Add {addMatchDefaultCat} Match — {detail.title}
                   </h3>
-                  <p className="text-xs text-blue-200/75">
+                  <p className="text-[11px] text-blue-200/75 sm:text-xs">
                     Upload/take a photo of the schedule to auto-set, or fill in matches manually below.
                   </p>
                 </div>
@@ -2976,7 +2976,7 @@ export default function TournamentsManager({
                 type="button"
                 onClick={() => setAddMatchesOpen(false)}
                 aria-label="Close modal"
-                className="rounded-lg p-1.5 text-blue-200 hover:bg-white/10 hover:text-white"
+                className="shrink-0 rounded-lg p-1.5 text-blue-200 hover:bg-white/10 hover:text-white"
               >
                 <CloseIcon className="h-5 w-5" />
               </button>
@@ -2985,7 +2985,7 @@ export default function TournamentsManager({
             <form
               method="post"
               onSubmit={handleSaveNewMatches}
-              className="flex-1 space-y-3 overflow-y-auto p-5"
+              className="flex-1 space-y-3 overflow-y-auto p-3.5 sm:p-5"
             >
               {matchModalError && (
                 <div

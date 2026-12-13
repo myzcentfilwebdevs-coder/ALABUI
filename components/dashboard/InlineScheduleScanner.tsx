@@ -88,7 +88,7 @@ export default function InlineScheduleScanner({
   const uploadRef = useRef<HTMLInputElement | null>(null);
 
   const [divisionLabel, setDivisionLabel] = useState<string>(defaultCategory);
-  const [onlyAlab, setOnlyAlab] = useState<boolean>(true);
+  const [onlyAlab, setOnlyAlab] = useState<boolean>(false);
   const [autoSave, setAutoSave] = useState<boolean>(true);
   const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [scanning, setScanning] = useState<boolean>(false);
@@ -167,7 +167,7 @@ export default function InlineScheduleScanner({
               ? m.age_category
               : defaultCategory,
             game_label: m.game_label?.trim() || `Game ${idx + 1}`,
-            home_team: m.home_team?.trim() || "ALAB FC",
+            home_team: m.home_team?.trim() || (onlyAlab ? "ALAB FC" : "Team A"),
             opponent: m.opponent.trim(),
             match_date: m.match_date || defaultDate || getLocalTodayISO(),
             match_time: m.match_time || "08:00",
@@ -273,38 +273,38 @@ export default function InlineScheduleScanner({
         className="hidden"
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-400/40">
             <CameraIcon className="h-4 w-4" />
           </span>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-extrabold text-white">
               Quick Auto-Set from Schedule Photo
             </p>
             <p className="text-[10.5px] text-emerald-200/80">
-              Take a photo or upload/paste a screenshot — matches fill &amp; set automatically.
+              Extracts all matches in your schedule photo automatically (all teams).
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5 sm:flex sm:shrink-0 sm:items-center">
           <button
             type="button"
             disabled={scanning || disabled}
             onClick={() => cameraRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-500 px-3 py-1.5 text-xs font-bold text-white shadow-[0_0_14px_rgba(16,185,129,0.4)] transition hover:from-emerald-500 hover:to-teal-400 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-500 px-3 py-2 text-xs font-bold text-white shadow-[0_0_14px_rgba(16,185,129,0.4)] transition hover:from-emerald-500 hover:to-teal-400 disabled:opacity-50 sm:py-1.5"
           >
-            <CameraIcon className="h-3.5 w-3.5" />
+            <CameraIcon className="h-3.5 w-3.5 shrink-0" />
             Take Photo
           </button>
           <button
             type="button"
             disabled={scanning || disabled}
             onClick={() => uploadRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-100 transition hover:bg-sky-500/30 disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-100 transition hover:bg-sky-500/30 disabled:opacity-50 sm:py-1.5"
           >
-            <UploadIcon className="h-3.5 w-3.5" />
+            <UploadIcon className="h-3.5 w-3.5 shrink-0" />
             Upload Photo
           </button>
         </div>

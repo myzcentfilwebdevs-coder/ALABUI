@@ -140,7 +140,7 @@ export default function ScanScheduleModal({
 
   const [targetCategory, setTargetCategory] = useState<string>("");
   const [fallbackCategory, setFallbackCategory] = useState<string>(categories[0] || "U-12");
-  const [onlyAlabMatches, setOnlyAlabMatches] = useState<boolean>(true);
+  const [onlyAlabMatches, setOnlyAlabMatches] = useState<boolean>(false);
   const [teamKeyword, setTeamKeyword] = useState<string>("ALAB");
   const [defaultDate, setDefaultDate] = useState<string>(
     tournamentStartDate || getLocalTodayISO()
@@ -170,7 +170,7 @@ export default function ScanScheduleModal({
       setFallbackCategory(
         initCat && categories.includes(initCat) ? initCat : categories[0] || "U-12"
       );
-      setOnlyAlabMatches(true);
+      setOnlyAlabMatches(false);
       setTeamKeyword("ALAB");
       setDefaultDate(tournamentStartDate || getLocalTodayISO());
       setPreviewDataUrl(null);
@@ -316,7 +316,7 @@ export default function ScanScheduleModal({
         key: makeRowKey(`scan-${idx}`),
         selected: true,
         game_label: m.game_label || `Game ${idx + 1}`,
-        home_team: m.home_team || "ALAB FC",
+        home_team: m.home_team || (onlyAlabMatches ? "ALAB FC" : "Team A"),
         opponent: m.opponent || "",
         match_date: m.match_date || defaultDate || getLocalTodayISO(),
         match_time: m.match_time || "",
@@ -781,25 +781,25 @@ export default function ScanScheduleModal({
                     <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                       <div>
                         <label className="mb-1 block text-[10px] font-semibold uppercase text-blue-200/75">
-                          Our Team (ALAB)
+                          Team A
                         </label>
                         <input
                           type="text"
                           value={row.home_team}
                           onChange={(e) => updateRow(row.key, { home_team: e.target.value })}
-                          placeholder="ALAB FC"
+                          placeholder="Team A name"
                           className="w-full rounded-lg border border-blue-400/25 bg-[#040f30] px-2.5 py-1.5 text-xs font-semibold text-white focus:border-sky-400 focus:outline-none"
                         />
                       </div>
                       <div>
                         <label className="mb-1 block text-[10px] font-semibold uppercase text-blue-200/75">
-                          Opponent *
+                          Team B *
                         </label>
                         <input
                           type="text"
                           value={row.opponent}
                           onChange={(e) => updateRow(row.key, { opponent: e.target.value })}
-                          placeholder="Opponent club name"
+                          placeholder="Team B name"
                           className="w-full rounded-lg border border-blue-400/25 bg-[#040f30] px-2.5 py-1.5 text-xs font-bold text-white focus:border-sky-400 focus:outline-none"
                         />
                       </div>

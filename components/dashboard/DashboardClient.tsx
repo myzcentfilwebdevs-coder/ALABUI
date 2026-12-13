@@ -868,7 +868,7 @@ export default function DashboardClient() {
         </header>
 
         {/* Workspace Body */}
-        <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 space-y-4 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3.5 sm:space-y-5 sm:px-6 sm:pt-5 lg:pb-6">
+        <main className="mx-auto w-full max-w-6xl min-w-0 flex-1 space-y-4 overflow-x-clip px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3.5 sm:space-y-5 sm:px-6 sm:pt-5 lg:pb-6">
           {error && (
             <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-4 py-3 text-sm text-rose-200">
               {error}
