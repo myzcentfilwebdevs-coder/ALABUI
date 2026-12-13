@@ -165,17 +165,34 @@ function toTimeInputValue(raw: string): string {
 }
 
 function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "FC";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  const cleaned = name
+    .trim()
+    .replace(/^#?\d+\s*[-.):\u2013\u2014]+\s*/i, "")
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .trim();
+  const words = cleaned
+    .split(/\s+/)
+    .filter((w) => w.length > 0 && /[a-zA-Z]/.test(w));
+  if (words.length === 0) {
+    const fallback = name.replace(/[^a-zA-Z0-9]/g, "").slice(0, 2).toUpperCase();
+    return fallback || "FC";
+  }
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
 function categoryFullLabel(cat: string): string {
   const m = cat.match(/^U-?(\d+)$/i);
-  if (m) return `Category ${cat} (Under ${m[1]})`;
-  if (/senior/i.test(cat)) return "Category Senior (Open)";
-  return `Category ${cat}`;
+  if (m) return `Under ${m[1]} Division`;
+  if (/senior/i.test(cat)) return "Senior / Open Division";
+  return `${cat} Division`;
+}
+
+function categoryShortLabel(cat: string): string {
+  const m = cat.match(/^U-?(\d+)$/i);
+  if (m) return `Under ${m[1]}`;
+  if (/senior/i.test(cat)) return "Open";
+  return cat;
 }
 
 function categoryBadgeStyle(cat: string): string {
@@ -1759,19 +1776,23 @@ export default function TournamentsManager({
                                 >
                                   {cat}
                                 </span>
-                                <span className="truncate text-xs font-bold text-white sm:text-sm">
+                                <span className="truncate text-xs font-bold text-white sm:hidden">
+                                  {categoryShortLabel(cat)}
+                                </span>
+                                <span className="hidden truncate text-sm font-bold text-white sm:inline">
                                   {categoryFullLabel(cat)}
                                 </span>
                               </div>
 
                               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                                 {alabCountInCat > 0 && (
-                                  <span className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-200 sm:text-[11px]">
+                                  <span className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-200 sm:px-2 sm:text-[11px]">
                                     ★ {alabCountInCat} ALAB
                                   </span>
                                 )}
-                                <span className="rounded-lg border border-sky-400/35 bg-blue-600/30 px-2 py-0.5 text-[10.5px] font-bold text-sky-200 sm:px-2.5 sm:text-[11px]">
-                                  {matches.length} {matches.length === 1 ? "Match" : "Matches"}
+                                <span className="rounded-lg border border-sky-400/35 bg-blue-600/30 px-2 py-0.5 text-[10px] font-bold text-sky-200 sm:px-2.5 sm:text-[11px]">
+                                  {matches.length} <span className="hidden sm:inline">{matches.length === 1 ? "Match" : "Matches"}</span>
+                                  <span className="sm:hidden">{matches.length === 1 ? "Game" : "Games"}</span>
                                 </span>
                                 <ChevronDownIcon
                                   className={`h-4 w-4 text-blue-200 transition-transform ${
@@ -1810,123 +1831,155 @@ export default function TournamentsManager({
                                     const oppIsAlab = isAlabTeamName(match.opponent);
                                     const isAlabMatch = homeIsAlab || oppIsAlab;
 
+                                    const homeWon =
+                                      hasScore && (match.alab_score ?? 0) > (match.opponent_score ?? 0);
+                                    const oppWon =
+                                      hasScore && (match.opponent_score ?? 0) > (match.alab_score ?? 0);
+
                                     return (
                                       <div
                                         key={match.id}
-                                        className={`space-y-2.5 px-3 py-3 transition sm:px-4 sm:py-3.5 ${
+                                        className={`px-3 py-3 transition sm:px-4 sm:py-3.5 ${
                                           isAlabMatch
-                                            ? "border-l-4 border-l-amber-400 bg-gradient-to-r from-amber-500/[0.16] via-sky-500/[0.10] to-blue-950/20 shadow-[inset_0_1px_0_rgba(251,191,36,0.22)] hover:from-amber-500/[0.22]"
-                                            : "opacity-85 hover:bg-blue-600/10 hover:opacity-100"
+                                            ? "border-l-[3.5px] border-l-amber-400 bg-gradient-to-r from-amber-500/[0.15] via-sky-500/[0.08] to-blue-950/20 shadow-[inset_0_1px_0_rgba(251,191,36,0.2)] hover:from-amber-500/[0.2]"
+                                            : "hover:bg-blue-600/10"
                                         }`}
                                       >
-                                        {/* Row 1: Full-Width Matchup (ALAB FC brightly highlighted!) */}
-                                        <div className="flex min-w-0 flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center sm:gap-4">
-                                          <div className="flex min-w-0 flex-1 items-center gap-2 sm:justify-end sm:gap-2.5 sm:text-right">
-                                            <TeamCrest name={homeLabel} />
+                                        {/* ==================== MOBILE PRO SCOREBOARD CARD (< sm) ==================== */}
+                                        <div className="space-y-2.5 sm:hidden">
+                                          {/* Top Meta Strip: Game / Time / Pitch + Status */}
+                                          <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-blue-200/85">
+                                              {isAlabMatch && (
+                                                <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/60 bg-amber-500/25 px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase text-amber-200">
+                                                  ★ ALAB
+                                                </span>
+                                              )}
+                                              {match.game_label && (
+                                                <span className="font-bold text-sky-300">
+                                                  {match.game_label}
+                                                </span>
+                                              )}
+                                              <span className="text-blue-300/45">•</span>
+                                              <span className="font-semibold text-white">
+                                                {formatMatchTime(match.match_time)}
+                                              </span>
+                                              {match.pitch && (
+                                                <>
+                                                  <span className="text-blue-300/45">•</span>
+                                                  <span className="rounded bg-blue-500/20 px-1.5 py-0.2 font-semibold text-sky-200">
+                                                    {match.pitch}
+                                                  </span>
+                                                </>
+                                              )}
+                                            </div>
                                             <span
-                                              title={homeLabel}
-                                              className={`min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs leading-snug sm:flex-none sm:text-sm ${
-                                                homeIsAlab
-                                                  ? "font-extrabold text-amber-200 drop-shadow-[0_0_8px_rgba(251,191,36,0.35)]"
-                                                  : "font-bold text-white"
-                                              }`}
-                                            >
-                                              {homeLabel}
-                                            </span>
-                                          </div>
-
-                                          <div className="flex shrink-0 items-center justify-center">
-                                            {hasScore ? (
-                                              <span
-                                                className={`rounded-lg border px-3 py-0.5 font-mono text-xs font-extrabold text-white ${
-                                                  isAlabMatch
-                                                    ? "border-amber-300/70 bg-amber-500/30 shadow-[0_0_14px_rgba(251,191,36,0.4)]"
-                                                    : "border-sky-400/50 bg-blue-700/70 shadow-[0_0_12px_rgba(56,189,248,0.45)]"
-                                                }`}
-                                              >
-                                                {match.alab_score} - {match.opponent_score}
-                                              </span>
-                                            ) : (
-                                              <span
-                                                className={`rounded-md border px-2.5 py-0.5 text-[10.5px] font-extrabold uppercase tracking-wider sm:text-[11px] ${
-                                                  isAlabMatch
-                                                    ? "border-amber-400/55 bg-amber-500/20 text-amber-200"
-                                                    : "border-blue-400/25 bg-blue-950/80 text-sky-200"
-                                                }`}
-                                              >
-                                                VS
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          <div className="flex min-w-0 flex-1 items-center gap-2 sm:justify-start sm:gap-2.5 sm:text-left">
-                                            <TeamCrest name={match.opponent} />
-                                            <span
-                                              title={match.opponent}
-                                              className={`min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs leading-snug sm:flex-none sm:text-sm ${
-                                                oppIsAlab
-                                                  ? "font-extrabold text-amber-200 drop-shadow-[0_0_8px_rgba(251,191,36,0.35)]"
-                                                  : "font-bold text-blue-100"
-                                              }`}
-                                            >
-                                              {match.opponent}
-                                            </span>
-                                          </div>
-                                        </div>
-
-                                        {/* Row 2: Date, Game Label, Time, Pitch, Status & Actions */}
-                                        <div
-                                          className={`flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs ${
-                                            isAlabMatch ? "border-amber-400/20" : "border-blue-400/10"
-                                          }`}
-                                        >
-                                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-blue-200/85">
-                                            {isAlabMatch && (
-                                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-amber-500/25 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.3)]">
-                                                ★ ALAB Match
-                                              </span>
-                                            )}
-                                            <span className="inline-flex items-center gap-1 font-bold text-white">
-                                              <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
-                                              {dt.monthDay}
-                                              {dt.weekday ? ` (${dt.weekday})` : ""}
-                                            </span>
-                                            {match.game_label && (
-                                              <span className="rounded bg-blue-900/70 px-1.5 py-0.5 text-[10px] font-bold text-blue-200">
-                                                {match.game_label}
-                                              </span>
-                                            )}
-                                            <span className="inline-flex items-center gap-1 font-semibold text-blue-100/90">
-                                              <ClockIcon className="h-3.5 w-3.5 text-sky-400" />
-                                              {formatMatchTime(match.match_time)}
-                                            </span>
-                                            {match.pitch && (
-                                              <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
-                                                {match.pitch}
-                                              </span>
-                                            )}
-                                            {match.remarks && (
-                                              <span className="text-[11px] italic text-blue-200/70">
-                                                • {match.remarks}
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          <div className="flex items-center gap-2">
-                                            <span
-                                              className={`inline-flex rounded-full border px-3 py-0.5 text-[11px] font-bold ${st.className}`}
+                                              className={`shrink-0 rounded-full border px-2 py-0.5 text-[9.5px] font-bold ${st.className}`}
                                             >
                                               {st.label}
                                             </span>
+                                          </div>
+
+                                          {/* Clean 2-Row Scoreboard: Team + Aligned Score on Right */}
+                                          <div className="space-y-1.5 rounded-xl border border-blue-400/15 bg-[#030b24]/70 px-3 py-2.5">
+                                            <div className="flex items-center justify-between gap-2.5">
+                                              <div className="flex min-w-0 flex-1 items-center gap-2">
+                                                <TeamCrest name={homeLabel} size="sm" />
+                                                <span
+                                                  className={`truncate text-[13px] leading-tight ${
+                                                    homeIsAlab
+                                                      ? "font-extrabold text-amber-200"
+                                                      : homeWon
+                                                      ? "font-extrabold text-white"
+                                                      : hasScore && oppWon
+                                                      ? "font-semibold text-blue-200/75"
+                                                      : "font-bold text-white"
+                                                  }`}
+                                                >
+                                                  {homeLabel}
+                                                </span>
+                                              </div>
+                                              {hasScore ? (
+                                                <span
+                                                  className={`flex h-6 min-w-[28px] shrink-0 items-center justify-center rounded-md px-1.5 font-mono text-xs font-extrabold ${
+                                                    homeIsAlab
+                                                      ? "bg-amber-400/25 text-amber-200 ring-1 ring-amber-400/45"
+                                                      : homeWon
+                                                      ? "bg-sky-500/25 text-white ring-1 ring-sky-400/40"
+                                                      : "bg-blue-950/90 text-blue-200/80"
+                                                  }`}
+                                                >
+                                                  {match.alab_score}
+                                                </span>
+                                              ) : (
+                                                <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-blue-300/45">
+                                                  HOME
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            <div className="h-px bg-blue-400/10" />
+
+                                            <div className="flex items-center justify-between gap-2.5">
+                                              <div className="flex min-w-0 flex-1 items-center gap-2">
+                                                <TeamCrest name={match.opponent} size="sm" />
+                                                <span
+                                                  className={`truncate text-[13px] leading-tight ${
+                                                    oppIsAlab
+                                                      ? "font-extrabold text-amber-200"
+                                                      : oppWon
+                                                      ? "font-extrabold text-white"
+                                                      : hasScore && homeWon
+                                                      ? "font-semibold text-blue-200/75"
+                                                      : "font-bold text-blue-100"
+                                                  }`}
+                                                >
+                                                  {match.opponent}
+                                                </span>
+                                              </div>
+                                              {hasScore ? (
+                                                <span
+                                                  className={`flex h-6 min-w-[28px] shrink-0 items-center justify-center rounded-md px-1.5 font-mono text-xs font-extrabold ${
+                                                    oppIsAlab
+                                                      ? "bg-amber-400/25 text-amber-200 ring-1 ring-amber-400/45"
+                                                      : oppWon
+                                                      ? "bg-sky-500/25 text-white ring-1 ring-sky-400/40"
+                                                      : "bg-blue-950/90 text-blue-200/80"
+                                                  }`}
+                                                >
+                                                  {match.opponent_score}
+                                                </span>
+                                              ) : (
+                                                <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-blue-300/45">
+                                                  AWAY
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
+
+                                          {/* Bottom Footer: Date + Remarks on left, Edit/Delete on right */}
+                                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                                            <div className="flex min-w-0 items-center gap-1.5 truncate text-blue-200/75">
+                                              <CalendarIcon className="h-3 w-3 shrink-0 text-sky-400" />
+                                              <span className="font-semibold text-blue-100">
+                                                {dt.monthDay}
+                                                {dt.weekday ? ` (${dt.weekday})` : ""}
+                                              </span>
+                                              {match.remarks && (
+                                                <span className="truncate italic text-blue-200/65">
+                                                  • {match.remarks}
+                                                </span>
+                                              )}
+                                            </div>
 
                                             {canEdit && (
-                                              <div className="flex items-center gap-1">
+                                              <div className="flex shrink-0 items-center gap-1.5">
                                                 <button
                                                   type="button"
                                                   onClick={() => openEditMatchModal(match)}
                                                   title="Edit match or enter score"
                                                   aria-label="Edit match"
-                                                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-[#06184a] text-blue-200 transition hover:border-sky-400 hover:text-white"
+                                                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-[#06184a] text-blue-200 hover:border-sky-400 hover:text-white"
                                                 >
                                                   <EditIcon className="h-3.5 w-3.5" />
                                                 </button>
@@ -1936,12 +1989,139 @@ export default function TournamentsManager({
                                                   onClick={() => void handleDeleteMatch(match)}
                                                   title="Delete match"
                                                   aria-label="Delete match"
-                                                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/25 hover:text-white disabled:opacity-50"
+                                                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/25 hover:text-white disabled:opacity-50"
                                                 >
                                                   <TrashIcon className="h-3.5 w-3.5" />
                                                 </button>
                                               </div>
                                             )}
+                                          </div>
+                                        </div>
+
+                                        {/* ==================== DESKTOP / TABLET HORIZONTAL ROW (>= sm) ==================== */}
+                                        <div className="hidden space-y-2.5 sm:block">
+                                          <div className="flex min-w-0 items-center justify-between gap-4">
+                                            <div className="flex min-w-0 flex-1 items-center justify-end gap-2.5 text-right">
+                                              <TeamCrest name={homeLabel} />
+                                              <span
+                                                title={homeLabel}
+                                                className={`min-w-0 break-words [overflow-wrap:anywhere] text-sm leading-snug ${
+                                                  homeIsAlab
+                                                    ? "font-extrabold text-amber-200 drop-shadow-[0_0_8px_rgba(251,191,36,0.35)]"
+                                                    : "font-bold text-white"
+                                                }`}
+                                              >
+                                                {homeLabel}
+                                              </span>
+                                            </div>
+
+                                            <div className="flex shrink-0 items-center justify-center">
+                                              {hasScore ? (
+                                                <span
+                                                  className={`rounded-lg border px-3 py-0.5 font-mono text-xs font-extrabold text-white ${
+                                                    isAlabMatch
+                                                      ? "border-amber-300/70 bg-amber-500/30 shadow-[0_0_14px_rgba(251,191,36,0.4)]"
+                                                      : "border-sky-400/50 bg-blue-700/70 shadow-[0_0_12px_rgba(56,189,248,0.45)]"
+                                                  }`}
+                                                >
+                                                  {match.alab_score} - {match.opponent_score}
+                                                </span>
+                                              ) : (
+                                                <span
+                                                  className={`rounded-md border px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider ${
+                                                    isAlabMatch
+                                                      ? "border-amber-400/55 bg-amber-500/20 text-amber-200"
+                                                      : "border-blue-400/25 bg-blue-950/80 text-sky-200"
+                                                  }`}
+                                                >
+                                                  VS
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            <div className="flex min-w-0 flex-1 items-center justify-start gap-2.5 text-left">
+                                              <TeamCrest name={match.opponent} />
+                                              <span
+                                                title={match.opponent}
+                                                className={`min-w-0 break-words [overflow-wrap:anywhere] text-sm leading-snug ${
+                                                  oppIsAlab
+                                                    ? "font-extrabold text-amber-200 drop-shadow-[0_0_8px_rgba(251,191,36,0.35)]"
+                                                    : "font-bold text-blue-100"
+                                                }`}
+                                              >
+                                                {match.opponent}
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          <div
+                                            className={`flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs ${
+                                              isAlabMatch ? "border-amber-400/20" : "border-blue-400/10"
+                                            }`}
+                                          >
+                                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-blue-200/85">
+                                              {isAlabMatch && (
+                                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-amber-500/25 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.3)]">
+                                                  ★ ALAB Match
+                                                </span>
+                                              )}
+                                              <span className="inline-flex items-center gap-1 font-bold text-white">
+                                                <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
+                                                {dt.monthDay}
+                                                {dt.weekday ? ` (${dt.weekday})` : ""}
+                                              </span>
+                                              {match.game_label && (
+                                                <span className="rounded bg-blue-900/70 px-1.5 py-0.5 text-[10px] font-bold text-blue-200">
+                                                  {match.game_label}
+                                                </span>
+                                              )}
+                                              <span className="inline-flex items-center gap-1 font-semibold text-blue-100/90">
+                                                <ClockIcon className="h-3.5 w-3.5 text-sky-400" />
+                                                {formatMatchTime(match.match_time)}
+                                              </span>
+                                              {match.pitch && (
+                                                <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                                                  {match.pitch}
+                                                </span>
+                                              )}
+                                              {match.remarks && (
+                                                <span className="text-[11px] italic text-blue-200/70">
+                                                  • {match.remarks}
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            <div className="flex items-center gap-2">
+                                              <span
+                                                className={`inline-flex rounded-full border px-3 py-0.5 text-[11px] font-bold ${st.className}`}
+                                              >
+                                                {st.label}
+                                              </span>
+
+                                              {canEdit && (
+                                                <div className="flex items-center gap-1">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => openEditMatchModal(match)}
+                                                    title="Edit match or enter score"
+                                                    aria-label="Edit match"
+                                                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-blue-400/25 bg-[#06184a] text-blue-200 transition hover:border-sky-400 hover:text-white"
+                                                  >
+                                                    <EditIcon className="h-3.5 w-3.5" />
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    disabled={busyId === `del-match-${match.id}`}
+                                                    onClick={() => void handleDeleteMatch(match)}
+                                                    title="Delete match"
+                                                    aria-label="Delete match"
+                                                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/25 hover:text-white disabled:opacity-50"
+                                                  >
+                                                    <TrashIcon className="h-3.5 w-3.5" />
+                                                  </button>
+                                                </div>
+                                              )}
+                                            </div>
                                           </div>
                                         </div>
                                       </div>

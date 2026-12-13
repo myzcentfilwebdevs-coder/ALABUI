@@ -555,6 +555,8 @@ export default function TournamentBracket({
   const [editScoreB, setEditScoreB] = useState<string>("");
   const [editWinner, setEditWinner] = useState<"A" | "B" | null>(null);
   const [savingDb, setSavingDb] = useState<boolean>(false);
+  const [mobileViewMode, setMobileViewMode] = useState<"rounds" | "tree">("rounds");
+  const [mobileRound, setMobileRound] = useState<"R16" | "QF" | "SF" | "FINAL">("SF");
   const [localMsg, setLocalMsg] = useState<{ type: "success" | "error"; text: string } | null>(
     null
   );
@@ -741,6 +743,33 @@ export default function TournamentBracket({
   const finalSlot = slotMap["FINAL"];
   const championName = getWinnerTeamName(finalSlot);
 
+  const availableRounds: Array<{ id: "R16" | "QF" | "SF" | "FINAL"; label: string }> = useMemo(() => {
+    const list: Array<{ id: "R16" | "QF" | "SF" | "FINAL"; label: string }> = [];
+    if (bracketSize === 16) list.push({ id: "R16", label: "Round of 16" });
+    if (bracketSize >= 8) list.push({ id: "QF", label: "Quarterfinals" });
+    list.push({ id: "SF", label: "Semifinals" });
+    list.push({ id: "FINAL", label: "Final" });
+    return list;
+  }, [bracketSize]);
+
+  const activeMobileRound: "R16" | "QF" | "SF" | "FINAL" = availableRounds.some(
+    (r) => r.id === mobileRound
+  )
+    ? mobileRound
+    : availableRounds[0]?.id ?? "SF";
+
+  const activeMobileRoundMatches: BracketSlotMatch[] = useMemo(() => {
+    const orderedIds =
+      activeMobileRound === "R16"
+        ? ["R16-1", "R16-2", "R16-3", "R16-4", "R16-5", "R16-6", "R16-7", "R16-8"]
+        : activeMobileRound === "QF"
+        ? ["QF-1", "QF-2", "QF-3", "QF-4"]
+        : activeMobileRound === "SF"
+        ? ["SF-1", "SF-2"]
+        : ["FINAL"];
+    return orderedIds.map((id) => slotMap[id]).filter((m): m is BracketSlotMatch => Boolean(m));
+  }, [activeMobileRound, slotMap]);
+
   // Build symmetrical left & right wing slot arrays
   const leftR16 = bracketSize === 16 ? [slotMap["R16-1"], slotMap["R16-2"], slotMap["R16-3"], slotMap["R16-4"]].filter(Boolean) : [];
   const rightR16 = bracketSize === 16 ? [slotMap["R16-5"], slotMap["R16-6"], slotMap["R16-7"], slotMap["R16-8"]].filter(Boolean) : [];
@@ -760,21 +789,21 @@ export default function TournamentBracket({
       <div className="flex flex-col justify-between gap-7">
         {/* Top half pair (feeds QF 1 / QF 3) */}
         <div className="flex items-center">
-          {!isLeft && <ConnectorFork direction="left" heightClass="h-[104px]" />}
+          {!isLeft && <ConnectorFork direction="left" heightClass="h-[88px]" />}
           <div className="flex flex-col gap-5">
             {r16[0] && <MatchPairBox match={r16[0]} canEdit={canEdit} onEdit={openEditSlot} />}
             {r16[1] && <MatchPairBox match={r16[1]} canEdit={canEdit} onEdit={openEditSlot} />}
           </div>
-          {isLeft && <ConnectorFork direction="right" heightClass="h-[104px]" />}
+          {isLeft && <ConnectorFork direction="right" heightClass="h-[88px]" />}
         </div>
         {/* Bottom half pair (feeds QF 2 / QF 4) */}
         <div className="flex items-center">
-          {!isLeft && <ConnectorFork direction="left" heightClass="h-[104px]" />}
+          {!isLeft && <ConnectorFork direction="left" heightClass="h-[88px]" />}
           <div className="flex flex-col gap-5">
             {r16[2] && <MatchPairBox match={r16[2]} canEdit={canEdit} onEdit={openEditSlot} />}
             {r16[3] && <MatchPairBox match={r16[3]} canEdit={canEdit} onEdit={openEditSlot} />}
           </div>
-          {isLeft && <ConnectorFork direction="right" heightClass="h-[104px]" />}
+          {isLeft && <ConnectorFork direction="right" heightClass="h-[88px]" />}
         </div>
       </div>
     );
@@ -784,12 +813,12 @@ export default function TournamentBracket({
         {!isLeft && (
           <ConnectorFork
             direction="left"
-            heightClass={bracketSize === 16 ? "h-[188px]" : "h-[116px]"}
+            heightClass={bracketSize === 16 ? "h-[184px]" : "h-[116px]"}
           />
         )}
         <div
           className={`flex flex-col justify-around ${
-            bracketSize === 16 ? "gap-[120px]" : "gap-12"
+            bracketSize === 16 ? "gap-[116px]" : "gap-12"
           }`}
         >
           {qf[0] && <MatchPairBox match={qf[0]} canEdit={canEdit} onEdit={openEditSlot} />}
@@ -798,7 +827,7 @@ export default function TournamentBracket({
         {isLeft && (
           <ConnectorFork
             direction="right"
-            heightClass={bracketSize === 16 ? "h-[188px]" : "h-[116px]"}
+            heightClass={bracketSize === 16 ? "h-[184px]" : "h-[116px]"}
           />
         )}
       </div>
@@ -932,13 +961,109 @@ export default function TournamentBracket({
           </p>
         </div>
 
-        {/* Mobile Swipe Hint */}
-        <p className="relative mb-2 text-center text-[10.5px] font-semibold text-sky-300/75 lg:hidden">
-          ← Swipe sideways to view full bracket →
-        </p>
+        {/* Mobile Mode Switcher (Rounds vs Full Tree) */}
+        <div className="relative mb-3 flex items-center justify-center md:hidden">
+          <div className="inline-flex rounded-xl border border-blue-400/25 bg-[#06184a]/90 p-0.5 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setMobileViewMode("rounds")}
+              className={`rounded-lg px-3 py-1 transition ${
+                mobileViewMode === "rounds"
+                  ? "bg-gradient-to-r from-blue-600 to-sky-400 text-white shadow"
+                  : "text-blue-200/80"
+              }`}
+            >
+              Round View
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileViewMode("tree")}
+              className={`rounded-lg px-3 py-1 transition ${
+                mobileViewMode === "tree"
+                  ? "bg-gradient-to-r from-blue-600 to-sky-400 text-white shadow"
+                  : "text-blue-200/80"
+              }`}
+            >
+              Full Tree
+            </button>
+          </div>
+        </div>
 
-        {/* Scrollable Symmetrical Bracket Canvas */}
-        <div className="sidebar-scroll relative overflow-x-auto pb-3 pt-2">
+        {/* MOBILE CLEAN ROUND-BY-ROUND VIEW (< md when mobileViewMode === "rounds") */}
+        {mobileViewMode === "rounds" && (
+          <div className="relative space-y-3 md:hidden">
+            <div className="sidebar-scroll flex items-center gap-1.5 overflow-x-auto pb-1">
+              {availableRounds.map((r) => {
+                const active = activeMobileRound === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setMobileRound(r.id)}
+                    className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
+                      active
+                        ? "border-sky-300/80 bg-gradient-to-r from-blue-600 to-sky-400 text-white shadow-[0_0_12px_rgba(56,189,248,0.45)]"
+                        : "border-blue-400/25 bg-[#06184a]/80 text-blue-200"
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeMobileRound === "FINAL" && (
+              <div className="flex flex-col items-center py-2">
+                <GoldTrophyGraphic className="h-24 w-24" />
+                {championName && !/^tbd$/i.test(championName) && (
+                  <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-full border border-amber-300/80 bg-amber-500/25 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-amber-200">
+                    🏆 Champion: {championName}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {activeMobileRoundMatches.map((m) => (
+                <div
+                  key={`mob-${m.id}`}
+                  className="space-y-1.5 rounded-xl border border-blue-400/25 bg-[#06184a]/65 p-3"
+                >
+                  <div className="flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-sky-300/90">
+                    <span>{m.label}</span>
+                    {canEdit && <span className="text-[10px] text-blue-200/70">Tap to edit</span>}
+                  </div>
+                  <TeamCapsule
+                    name={m.teamA}
+                    score={m.scoreA}
+                    isWinner={m.winner === "A"}
+                    isFinal={m.round === "FINAL"}
+                    canEdit={canEdit}
+                    onClick={() => openEditSlot(m)}
+                  />
+                  <TeamCapsule
+                    name={m.teamB}
+                    score={m.scoreB}
+                    isWinner={m.winner === "B"}
+                    isFinal={m.round === "FINAL"}
+                    canEdit={canEdit}
+                    onClick={() => openEditSlot(m)}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Scrollable Symmetrical Bracket Canvas (Always on >= md, or on mobile when Full Tree selected) */}
+        <div
+          className={`sidebar-scroll relative overflow-x-auto pb-3 pt-2 ${
+            mobileViewMode === "rounds" ? "hidden md:block" : "block"
+          }`}
+        >
+          <p className="mb-2 text-center text-[10.5px] font-semibold text-sky-300/75 lg:hidden">
+            ← Swipe sideways to view full bracket →
+          </p>
           <div className="mx-auto flex w-max min-w-full items-center justify-center px-2 py-2">
             {/* LEFT WING */}
             {renderBracketSide("left")}
