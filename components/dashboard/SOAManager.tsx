@@ -178,6 +178,7 @@ export default function SOAManager({
   const [periodSuggestions, setPeriodSuggestions] = useState<string[]>([]);
   const [createDueDate, setCreateDueDate] = useState<string>("");
   const [createNotes, setCreateNotes] = useState<string>("");
+  const [createSendEmail, setCreateSendEmail] = useState<boolean>(true);
   const [creating, setCreating] = useState<boolean>(false);
 
   // Statement Detail & Payment modal state
@@ -326,6 +327,7 @@ export default function SOAManager({
     setCreatePeriod(suggestions[0] || "");
     setCreateDueDate(getLocalTodayISO());
     setCreateNotes("");
+    setCreateSendEmail(true);
 
     const initialItems: DraftSOAItem[] = preselectedFee
       ? [
@@ -543,6 +545,8 @@ export default function SOAManager({
 
     setCreating(true);
     let createdCount = 0;
+    let totalEmailsSent = 0;
+    let reportedEmailField = false;
     let lastError = "";
     for (const entry of payloadsByPlayer) {
       const res = await createSOA({
@@ -550,10 +554,15 @@ export default function SOAManager({
         billing_period: createPeriod.trim(),
         due_date: createDueDate.trim(),
         notes: createNotes.trim(),
+        send_email: createSendEmail,
         items: entry.items,
       });
       if (res.ok) {
         createdCount += 1;
+        if (res.data && typeof res.data.email_recipients_sent === "number") {
+          reportedEmailField = true;
+          totalEmailsSent += res.data.email_recipients_sent;
+        }
       } else {
         lastError = res.message || `Failed to create SOA for ${entry.playerName}.`;
       }
@@ -564,14 +573,22 @@ export default function SOAManager({
       setCreateOpen(false);
       setActiveTab("statements");
       const firstPlayerName = payloadsByPlayer[0]?.playerName || "player";
+      const baseMsg =
+        createdCount === 1
+          ? `Statement of Account issued for ${firstPlayerName}`
+          : `Issued ${createdCount} customized Statements of Account${
+              selectedCreateParent ? ` under ${selectedCreateParent.full_name}` : ""
+            }`;
+      const emailSuffix = !createSendEmail
+        ? "."
+        : totalEmailsSent > 0
+        ? ` — email sent to ${totalEmailsSent} parent recipient(s).`
+        : reportedEmailField
+        ? " (no parent email on file)."
+        : ".";
       setToast({
         type: "success",
-        message:
-          createdCount === 1
-            ? `Statement of Account issued for ${firstPlayerName}.`
-            : `Issued ${createdCount} customized Statements of Account${
-                selectedCreateParent ? ` under ${selectedCreateParent.full_name}` : ""
-              }.`,
+        message: `${baseMsg}${emailSuffix}`,
       });
       await loadAll();
       if (onDataChanged) onDataChanged();
@@ -2133,6 +2150,27 @@ export default function SOAManager({
                   className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
                 />
               </div>
+
+              {/* Instant Email Notification Toggle (ON by default) */}
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sky-400/30 bg-sky-500/10 p-3 text-xs transition hover:border-sky-400/55">
+                <input
+                  type="checkbox"
+                  checked={createSendEmail}
+                  onChange={(e) => setCreateSendEmail(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-sky-400"
+                />
+                <span className="min-w-0">
+                  <span className="flex items-center gap-1.5 font-bold text-white">
+                    <MailIcon className="h-3.5 w-3.5 text-sky-300" />
+                    Send SOA email to parent immediately
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-blue-200/80">
+                    {selectedCreateParent?.email
+                      ? `Will email itemized fees & due date to ${selectedCreateParent.email}.`
+                      : "Emails itemized fees, total due, and payment link to the linked parent right away."}
+                  </span>
+                </span>
+              </label>
 
               <div className="flex justify-end gap-2 pt-1">
                 <button

@@ -3836,6 +3836,7 @@ export async function createSOA(payload: {
   billing_period: string;
   due_date: string;
   notes?: string;
+  send_email?: boolean;
   items: Array<{
     fee_type_id?: number;
     fee_type?: string;
@@ -3844,10 +3845,13 @@ export async function createSOA(payload: {
     amount: number;
   }>;
 }) {
-  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soas, {
-    method: "POST",
-    body: payload,
-  });
+  return authRequest<Record<string, unknown> & { email_recipients_sent?: number }>(
+    DASHBOARD_ENDPOINTS.soas,
+    {
+      method: "POST",
+      body: payload,
+    }
+  );
 }
 
 export async function generateMonthlySOAs(payload: {
