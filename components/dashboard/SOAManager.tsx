@@ -209,9 +209,18 @@ export default function SOAManager({
   const [deletingItem, setDeletingItem] = useState<SOAItemRecord | null>(null);
   const [deletingItemBusy, setDeletingItemBusy] = useState<boolean>(false);
 
-  // Delete SOA confirm & Overdue reminders
+  // Delete SOA confirm, Bulk Delete & Overdue reminders
   const [deletingSOA, setDeletingSOA] = useState<SOARecord | null>(null);
   const [deletingBusy, setDeletingBusy] = useState<boolean>(false);
+  const [selectedSOAIds, setSelectedSOAIds] = useState<Set<number>>(new Set());
+  const [bulkDeleteTargets, setBulkDeleteTargets] = useState<SOARecord[] | null>(null);
+  const [bulkDeleteNotifyEmailed, setBulkDeleteNotifyEmailed] = useState<boolean>(true);
+  const [bulkDeleting, setBulkDeleting] = useState<boolean>(false);
+  const [bulkDeleteProgress, setBulkDeleteProgress] = useState<{
+    done: number;
+    total: number;
+    failed: number;
+  }>({ done: 0, total: 0, failed: 0 });
   const [sendingReminders, setSendingReminders] = useState<boolean>(false);
   const [sendingSOAEmail, setSendingSOAEmail] = useState<boolean>(false);
 
@@ -963,11 +972,18 @@ export default function SOAManager({
   async function confirmDeleteSOA() {
     if (!deletingSOA) return;
     setDeletingBusy(true);
-    const res = await deleteSOA(deletingSOA.soa_id);
+    const res = await deleteSOA(deletingSOA.soa_id, deletingSOA.is_emailed);
     setDeletingBusy(false);
     if (res.ok) {
+      const deletedId = deletingSOA.soa_id;
       setDeletingSOA(null);
-      if (selectedSOA?.soa_id === deletingSOA.soa_id) setSelectedSOA(null);
+      setSelectedSOAIds((prev) => {
+        if (!prev.has(deletedId)) return prev;
+        const next = new Set(prev);
+        next.delete(deletedId);
+        return next;
+      });
+      if (selectedSOA?.soa_id === deletedId) setSelectedSOA(null);
       setToast({
         type: "success",
         message: res.message || `Deleted ${deletingSOA.soa_number}.`,
@@ -977,6 +993,84 @@ export default function SOAManager({
     } else {
       setToast({ type: "error", message: res.message || "Failed to delete SOA." });
     }
+  }
+
+  function toggleSelectSOA(soaId: number) {
+    setSelectedSOAIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(soaId)) next.delete(soaId);
+      else next.add(soaId);
+      return next;
+    });
+  }
+
+  function openBulkDeleteModal(targets: SOARecord[]) {
+    if (targets.length === 0) return;
+    setBulkDeleteTargets(targets);
+    setBulkDeleteNotifyEmailed(targets.some((s) => s.is_emailed));
+    setBulkDeleteProgress({ done: 0, total: targets.length, failed: 0 });
+  }
+
+  async function confirmBulkDelete() {
+    if (!bulkDeleteTargets || bulkDeleteTargets.length === 0 || bulkDeleting) return;
+    const targets = [...bulkDeleteTargets];
+    const total = targets.length;
+    setBulkDeleting(true);
+    setBulkDeleteProgress({ done: 0, total, failed: 0 });
+
+    const BATCH_SIZE = 6;
+    let done = 0;
+    let failed = 0;
+    const deletedIds = new Set<number>();
+
+    for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+      const batch = targets.slice(i, i + BATCH_SIZE);
+      const results = await Promise.all(
+        batch.map(async (soa) => {
+          const shouldEmail = soa.is_emailed && bulkDeleteNotifyEmailed;
+          const res = await deleteSOA(soa.soa_id, shouldEmail);
+          return { soaId: soa.soa_id, ok: res.ok };
+        })
+      );
+      for (const r of results) {
+        done += 1;
+        if (r.ok) deletedIds.add(r.soaId);
+        else failed += 1;
+      }
+      setBulkDeleteProgress({ done, total, failed });
+    }
+
+    setBulkDeleting(false);
+    setBulkDeleteTargets(null);
+    setSelectedSOAIds((prev) => {
+      const next = new Set(prev);
+      for (const id of deletedIds) next.delete(id);
+      return next;
+    });
+    if (selectedSOA && deletedIds.has(selectedSOA.soa_id)) {
+      setSelectedSOA(null);
+    }
+
+    const deletedCount = deletedIds.size;
+    if (failed === 0) {
+      setToast({
+        type: "success",
+        message: `Deleted ${deletedCount} Statement${deletedCount === 1 ? "" : "s"} of Account.`,
+      });
+    } else if (deletedCount > 0) {
+      setToast({
+        type: "error",
+        message: `Deleted ${deletedCount} of ${total} statement(s); ${failed} failed. Please refresh and try again.`,
+      });
+    } else {
+      setToast({
+        type: "error",
+        message: `Failed to delete ${total} statement(s). Please try again.`,
+      });
+    }
+
+    await loadAll();
+    if (onDataChanged) onDataChanged();
   }
 
   const allSOAs = useMemo(() => soaData?.soas ?? [], [soaData?.soas]);
@@ -1012,6 +1106,42 @@ export default function SOAManager({
       );
     });
   }, [allSOAs, statusFilter, typeFilter, search]);
+
+  const filteredSelectedSOAs = useMemo(
+    () => filteredSOAs.filter((s) => selectedSOAIds.has(s.soa_id)),
+    [filteredSOAs, selectedSOAIds]
+  );
+
+  const allVisibleSelected =
+    filteredSOAs.length > 0 && filteredSelectedSOAs.length === filteredSOAs.length;
+
+  const isFilteredView =
+    search.trim() !== "" || statusFilter !== "all" || typeFilter !== "all";
+
+  function toggleSelectAllVisible() {
+    setSelectedSOAIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const s of filteredSOAs) next.delete(s.soa_id);
+      } else {
+        for (const s of filteredSOAs) next.add(s.soa_id);
+      }
+      return next;
+    });
+  }
+
+  const bulkDeleteSummary = useMemo(() => {
+    const list = bulkDeleteTargets ?? [];
+    let unsentCount = 0;
+    let emailedCount = 0;
+    let paidOrPartialCount = 0;
+    for (const s of list) {
+      if (s.is_emailed) emailedCount += 1;
+      else unsentCount += 1;
+      if (s.amount_paid > 0 || s.payments.length > 0) paidOrPartialCount += 1;
+    }
+    return { total: list.length, unsentCount, emailedCount, paidOrPartialCount };
+  }, [bulkDeleteTargets]);
 
   const kpi = useMemo(() => {
     const totalBilled = soaData?.summary.total_billed ?? 0;
@@ -1323,15 +1453,53 @@ export default function SOAManager({
                   })}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => void loadAll()}
-                  disabled={loading}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-400/30 bg-[#040f30]/90 px-3 py-1.5 text-xs font-bold text-sky-200 transition hover:border-sky-400/60 hover:text-white disabled:opacity-50"
-                >
-                  <RefreshIcon className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-                  Refresh
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {canDelete && filteredSOAs.length > 0 && (
+                    <>
+                      {filteredSelectedSOAs.length > 0 ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedSOAIds(new Set())}
+                            className="inline-flex items-center rounded-xl border border-blue-400/25 bg-[#040f30]/90 px-2.5 py-1.5 text-xs font-semibold text-blue-200 transition hover:border-sky-400/50 hover:text-white"
+                          >
+                            Clear ({filteredSelectedSOAs.length})
+                          </button>
+                          <button
+                            type="button"
+                            disabled={loading || bulkDeleting}
+                            onClick={() => openBulkDeleteModal(filteredSelectedSOAs)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/50 bg-rose-500/20 px-3 py-1.5 text-xs font-bold text-rose-100 transition hover:bg-rose-500/35 hover:text-white disabled:opacity-50"
+                          >
+                            <TrashIcon className="h-3.5 w-3.5 text-rose-300" />
+                            Delete Selected ({filteredSelectedSOAs.length})
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={loading || bulkDeleting}
+                          onClick={() => openBulkDeleteModal(filteredSOAs)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/45 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200 transition hover:bg-rose-500/30 hover:text-white disabled:opacity-50"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5 text-rose-300" />
+                          {isFilteredView
+                            ? `Delete Shown (${filteredSOAs.length})`
+                            : `Delete All (${filteredSOAs.length})`}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void loadAll()}
+                    disabled={loading || bulkDeleting}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-blue-400/30 bg-[#040f30]/90 px-3 py-1.5 text-xs font-bold text-sky-200 transition hover:border-sky-400/60 hover:text-white disabled:opacity-50"
+                  >
+                    <RefreshIcon className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                    Refresh
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -1474,28 +1642,72 @@ export default function SOAManager({
                 <>
                   {/* Mobile SOA Cards (< md) */}
                   <div className="divide-y divide-blue-400/15 md:hidden">
+                    {canDelete && filteredSOAs.length > 0 && (
+                      <div className="flex items-center justify-between gap-2 bg-blue-950/50 px-3.5 py-2.5">
+                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-blue-100">
+                          <input
+                            type="checkbox"
+                            checked={allVisibleSelected}
+                            onChange={toggleSelectAllVisible}
+                            className="h-4 w-4 rounded border-blue-400/40 bg-[#06184a] accent-sky-400"
+                          />
+                          <span>
+                            {allVisibleSelected
+                              ? `All ${filteredSOAs.length} selected`
+                              : `Select all (${filteredSOAs.length})`}
+                          </span>
+                        </label>
+                        {filteredSelectedSOAs.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => openBulkDeleteModal(filteredSelectedSOAs)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-400/45 bg-rose-500/20 px-2.5 py-1 text-[11px] font-bold text-rose-100"
+                          >
+                            <TrashIcon className="h-3 w-3 text-rose-300" />
+                            Delete ({filteredSelectedSOAs.length})
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {filteredSOAs.map((soa) => {
                       const unverifiedCount = soa.payments.filter((p) => !p.is_verified).length;
+                      const isRowChecked = selectedSOAIds.has(soa.soa_id);
                       return (
-                        <div key={soa.soa_id} className="space-y-2.5 p-3.5">
+                        <div
+                          key={soa.soa_id}
+                          className={`space-y-2.5 p-3.5 transition ${
+                            isRowChecked ? "bg-rose-500/[0.07]" : ""
+                          }`}
+                        >
                           <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="truncate text-sm font-bold text-white">
-                                  {soa.player_name}
-                                </span>
-                                {soa.is_scholar && (
-                                  <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
-                                    ★ Scholar
+                            <div className="flex min-w-0 items-start gap-2.5">
+                              {canDelete && (
+                                <input
+                                  type="checkbox"
+                                  checked={isRowChecked}
+                                  onChange={() => toggleSelectSOA(soa.soa_id)}
+                                  aria-label={`Select ${soa.soa_number}`}
+                                  className="mt-1 h-4 w-4 shrink-0 rounded border-blue-400/40 bg-[#06184a] accent-sky-400"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate text-sm font-bold text-white">
+                                    {soa.player_name}
                                   </span>
-                                )}
+                                  {soa.is_scholar && (
+                                    <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                                      ★ Scholar
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-0.5 font-mono text-[11px] text-sky-300/90">
+                                  {soa.soa_number} • {soa.billing_period}
+                                </p>
+                                <p className="text-[11px] text-blue-200/70">
+                                  Due {formatDateLabel(soa.due_date)}
+                                </p>
                               </div>
-                              <p className="mt-0.5 font-mono text-[11px] text-sky-300/90">
-                                {soa.soa_number} • {soa.billing_period}
-                              </p>
-                              <p className="text-[11px] text-blue-200/70">
-                                Due {formatDateLabel(soa.due_date)}
-                              </p>
                             </div>
                             <div className="flex shrink-0 flex-col items-end gap-1">
                               <span
@@ -1562,12 +1774,25 @@ export default function SOAManager({
                     })}
                   </div>
 
-                  {/* Desktop Table (>= md) — Clean 6-column layout that NEVER clips */}
+                  {/* Desktop Table (>= md) — Clean responsive layout that NEVER clips */}
                   <div className="sidebar-scroll hidden overflow-x-auto md:block">
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-blue-400/15 bg-blue-950/60 text-[11px] font-semibold uppercase tracking-wider text-blue-200/75">
-                          <th className="py-3 pl-4 pr-2">Player &amp; SOA #</th>
+                          {canDelete && (
+                            <th className="w-10 py-3 pl-4 pr-1">
+                              <input
+                                type="checkbox"
+                                checked={allVisibleSelected}
+                                onChange={toggleSelectAllVisible}
+                                aria-label="Select all visible statements"
+                                className="h-4 w-4 cursor-pointer rounded border-blue-400/40 bg-[#06184a] accent-sky-400"
+                              />
+                            </th>
+                          )}
+                          <th className={`py-3 pr-2 ${canDelete ? "pl-2" : "pl-4"}`}>
+                            Player &amp; SOA #
+                          </th>
                           <th className="px-2.5 py-3">Period &amp; Due</th>
                           <th className="px-2.5 py-3 text-right">Total</th>
                           <th className="px-2.5 py-3 text-right">Paid</th>
@@ -1578,13 +1803,32 @@ export default function SOAManager({
                       <tbody className="divide-y divide-blue-400/10">
                         {filteredSOAs.map((soa) => {
                           const unverifiedCount = soa.payments.filter((p) => !p.is_verified).length;
+                          const isRowChecked = selectedSOAIds.has(soa.soa_id);
                           return (
                             <tr
                               key={soa.soa_id}
                               onClick={() => openDetailModal(soa)}
-                              className="cursor-pointer transition hover:bg-blue-500/[0.08]"
+                              className={`cursor-pointer transition ${
+                                isRowChecked
+                                  ? "bg-rose-500/[0.08] hover:bg-rose-500/[0.12]"
+                                  : "hover:bg-blue-500/[0.08]"
+                              }`}
                             >
-                              <td className="py-3 pl-4 pr-2">
+                              {canDelete && (
+                                <td
+                                  className="py-3 pl-4 pr-1"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isRowChecked}
+                                    onChange={() => toggleSelectSOA(soa.soa_id)}
+                                    aria-label={`Select ${soa.soa_number}`}
+                                    className="h-4 w-4 cursor-pointer rounded border-blue-400/40 bg-[#06184a] accent-sky-400"
+                                  />
+                                </td>
+                              )}
+                              <td className={`py-3 pr-2 ${canDelete ? "pl-2" : "pl-4"}`}>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-[13px] font-bold text-white">
                                     {soa.player_name}
@@ -2957,7 +3201,9 @@ export default function SOAManager({
         title="Delete Statement of Account?"
         message={
           deletingSOA
-            ? `Are you sure you want to permanently delete ${deletingSOA.soa_number} for ${deletingSOA.player_name}?`
+            ? deletingSOA.is_emailed
+              ? `Are you sure you want to permanently delete ${deletingSOA.soa_number} for ${deletingSOA.player_name}? Because this SOA was already emailed, a cancellation notice will be sent to the linked parent.`
+              : `Are you sure you want to permanently delete draft ${deletingSOA.soa_number} for ${deletingSOA.player_name}? No email will be sent because this draft was never emailed.`
             : ""
         }
         confirmLabel="Delete SOA"
@@ -2965,6 +3211,174 @@ export default function SOAManager({
         onCancel={() => setDeletingSOA(null)}
         onConfirm={() => void confirmDeleteSOA()}
       />
+
+      {/* ==================== BULK DELETE / DELETE ALL SOA MODAL ==================== */}
+      {bulkDeleteTargets && bulkDeleteTargets.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => {
+            if (!bulkDeleting) setBulkDeleteTargets(null);
+          }}
+        >
+          <div
+            className="w-full max-w-lg overflow-hidden rounded-2xl border border-rose-400/40 bg-[#05143f] shadow-[0_24px_70px_-14px_rgba(244,63,94,0.45)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-rose-400/20 bg-gradient-to-r from-rose-950/60 via-[#071a52] to-[#05143f] px-5 py-4">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-rose-400/40 bg-rose-500/20 text-rose-300">
+                  <TrashIcon className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-extrabold text-white">
+                    Delete {bulkDeleteSummary.total} Statement
+                    {bulkDeleteSummary.total === 1 ? "" : "s"} of Account?
+                  </h3>
+                  <p className="text-xs text-rose-200/80">
+                    This action permanently deletes the selected statements and cannot be undone.
+                  </p>
+                </div>
+              </div>
+              {!bulkDeleting && (
+                <button
+                  type="button"
+                  onClick={() => setBulkDeleteTargets(null)}
+                  className="rounded-lg p-1.5 text-blue-200 hover:bg-white/10"
+                  aria-label="Close"
+                >
+                  <CloseIcon className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-3.5 px-5 py-4">
+              {/* Breakdown badges */}
+              <div className="flex flex-wrap gap-2">
+                {bulkDeleteSummary.unsentCount > 0 && (
+                  <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200">
+                    {bulkDeleteSummary.unsentCount} Not Emailed draft(s) — no email sent
+                  </span>
+                )}
+                {bulkDeleteSummary.emailedCount > 0 && (
+                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200">
+                    {bulkDeleteSummary.emailedCount} Already Emailed
+                  </span>
+                )}
+                {bulkDeleteSummary.paidOrPartialCount > 0 && (
+                  <span className="rounded-full border border-amber-400/45 bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-200">
+                    ⚠ {bulkDeleteSummary.paidOrPartialCount} with recorded payment(s)
+                  </span>
+                )}
+              </div>
+
+              {/* Preview of first 5 targets */}
+              <div className="rounded-xl border border-blue-400/20 bg-[#040f30]/85 p-3">
+                <p className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wider text-blue-200/70">
+                  Statements to be deleted
+                </p>
+                <div className="space-y-1 text-xs">
+                  {bulkDeleteTargets.slice(0, 5).map((s) => (
+                    <div key={s.soa_id} className="flex items-center justify-between gap-2">
+                      <span className="truncate font-semibold text-white">
+                        {s.player_name}{" "}
+                        <span className="font-mono text-[11px] font-normal text-sky-300">
+                          ({s.soa_number})
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-semibold text-blue-100">
+                        {formatPeso(s.total_amount)}
+                      </span>
+                    </div>
+                  ))}
+                  {bulkDeleteTargets.length > 5 && (
+                    <p className="pt-1 text-[11px] font-semibold text-blue-200/75">
+                      + {bulkDeleteTargets.length - 5} more statement(s)...
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Email notification toggle (only relevant if any were already emailed) */}
+              {bulkDeleteSummary.emailedCount > 0 && !bulkDeleting && (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-blue-400/25 bg-[#040f30]/80 p-3 text-xs text-blue-100">
+                  <input
+                    type="checkbox"
+                    checked={bulkDeleteNotifyEmailed}
+                    onChange={(e) => setBulkDeleteNotifyEmailed(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-blue-400/40 bg-[#06184a] accent-sky-400"
+                  />
+                  <span>
+                    Send <strong>&ldquo;SOA Cancelled&rdquo;</strong> email to parents of the{" "}
+                    <strong>{bulkDeleteSummary.emailedCount} already-emailed</strong> statement(s).{" "}
+                    <span className="text-blue-200/70">
+                      (Uncheck if you are only cleaning up test statements.)
+                    </span>
+                  </span>
+                </label>
+              )}
+
+              {/* Live Progress Bar while deleting */}
+              {bulkDeleting && (
+                <div className="space-y-2 rounded-xl border border-rose-400/35 bg-rose-500/10 p-3.5">
+                  <div className="flex items-center justify-between text-xs font-bold text-rose-100">
+                    <span>
+                      Deleting {bulkDeleteProgress.done} / {bulkDeleteProgress.total}...
+                    </span>
+                    <span>
+                      {bulkDeleteProgress.total > 0
+                        ? Math.round((bulkDeleteProgress.done / bulkDeleteProgress.total) * 100)
+                        : 0}
+                      %
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-blue-950/90">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all duration-200"
+                      style={{
+                        width: `${
+                          bulkDeleteProgress.total > 0
+                            ? Math.min(
+                                100,
+                                Math.round(
+                                  (bulkDeleteProgress.done / bulkDeleteProgress.total) * 100
+                                )
+                              )
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-rose-200/80">
+                    Please keep this window open until deletion completes.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-blue-400/20 bg-[#040f30]/90 px-5 py-3.5">
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => setBulkDeleteTargets(null)}
+                className="rounded-xl border border-blue-400/25 px-4 py-2 text-xs font-semibold text-blue-200 hover:bg-white/5 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => void confirmBulkDelete()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-500 px-4 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(244,63,94,0.45)] transition hover:from-rose-500 hover:to-red-400 disabled:opacity-50"
+              >
+                <TrashIcon className="h-3.5 w-3.5" />
+                {bulkDeleting
+                  ? `Deleting (${bulkDeleteProgress.done}/${bulkDeleteProgress.total})...`
+                  : `Delete ${bulkDeleteSummary.total} SOA(s)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ==================== DELETE SOA ITEM CONFIRMATION ==================== */}
       <ConfirmModal
