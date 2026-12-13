@@ -33,6 +33,10 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const DEFAULT_CATEGORIES = ["U-8", "U-10", "U-12", "U-14", "U-16", "U-18", "Senior"];
 const GEMINI_MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+const GROQ_VISION_MODELS = [
+  "qwen/qwen3.8-27b",
+  "meta-llama/llama-4-scout-17b-16e-instruct",
+];
 
 function normalizeTimeTo24H(raw: string): string {
   const s = raw.trim().toUpperCase().replace(/\./g, ":");
@@ -122,6 +126,7 @@ function mapCategoryToAvailable(
 
 function extractJsonObject(rawText: string): Record<string, unknown> | null {
   const cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
@@ -310,6 +315,7 @@ async function callGeminiEndpoint(params: {
 
 async function callGroqVision(params: {
   apiKey: string;
+  model: string;
   prompt: string;
   imageBase64: string;
   mimeType: string;
@@ -322,7 +328,7 @@ async function callGroqVision(params: {
         Authorization: `Bearer ${params.apiKey}`,
       },
       body: JSON.stringify({
-        model: "meta-llama/llama-4-scout-17b-16e-instruct",
+        model: params.model,
         temperature: 0.1,
         response_format: { type: "json_object" },
         messages: [
@@ -352,7 +358,7 @@ async function callGroqVision(params: {
         ok: false,
         status: res.status,
         errorMessage: String(errObj?.message ?? `Groq HTTP ${res.status}`),
-        provider: "Groq Vision",
+        provider: `Groq Vision (${params.model})`,
       };
     }
 
@@ -365,16 +371,16 @@ async function callGroqVision(params: {
         ok: false,
         status: 502,
         errorMessage: "Groq Vision returned an empty response.",
-        provider: "Groq Vision",
+        provider: `Groq Vision (${params.model})`,
       };
     }
-    return { ok: true, text, provider: "Groq Vision (Llama 4 Scout)" };
+    return { ok: true, text, provider: `Groq Vision (${params.model})` };
   } catch (err) {
     return {
       ok: false,
       status: 502,
       errorMessage: err instanceof Error ? err.message : "Network error calling Groq Vision.",
-      provider: "Groq Vision",
+      provider: `Groq Vision (${params.model})`,
     };
   }
 }
@@ -462,7 +468,25 @@ export async function POST(request: NextRequest) {
   const attempts: ProviderAttemptResult[] = [];
   let successResult: ProviderAttemptResult | null = null;
 
-  if (geminiKey) {
+  // Prefer Groq Vision first when GROQ_API_KEY is configured (fast, free-tier multimodal)
+  if (groqKey) {
+    for (const model of GROQ_VISION_MODELS) {
+      const groqAttempt = await callGroqVision({
+        apiKey: groqKey,
+        model,
+        prompt,
+        imageBase64: pureBase64,
+        mimeType,
+      });
+      attempts.push(groqAttempt);
+      if (groqAttempt.ok) {
+        successResult = groqAttempt;
+        break;
+      }
+    }
+  }
+
+  if (!successResult && geminiKey) {
     const isVertexExpressKey = geminiKey.startsWith("AQ.");
     const endpoints: Array<{ url: string; label: string }> = [];
 
@@ -524,18 +548,6 @@ export async function POST(request: NextRequest) {
         if (devAttempt.ok) successResult = devAttempt;
       }
     }
-  }
-
-  // Optional Groq Vision fallback (free tier at console.groq.com)
-  if (!successResult && groqKey) {
-    const groqAttempt = await callGroqVision({
-      apiKey: groqKey,
-      prompt,
-      imageBase64: pureBase64,
-      mimeType,
-    });
-    attempts.push(groqAttempt);
-    if (groqAttempt.ok) successResult = groqAttempt;
   }
 
   if (!successResult || !successResult.text) {
