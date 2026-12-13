@@ -65,6 +65,9 @@ export const DASHBOARD_ENDPOINTS = {
   soas: `${API_BASE_URL}/api/soa`,
   soaById: (id: number | string) => `${API_BASE_URL}/api/soa/${id}`,
   soaSettings: `${API_BASE_URL}/api/soa/settings`,
+  soaFees: `${API_BASE_URL}/api/soa/fees`,
+  soaFeeById: (feeId: number | string) => `${API_BASE_URL}/api/soa/fees/${feeId}`,
+  soaItems: (soaId: number | string) => `${API_BASE_URL}/api/soa/${soaId}/items`,
   soaComputePreview: `${API_BASE_URL}/api/soa/compute-preview`,
   soaGenerateMonthly: `${API_BASE_URL}/api/soa/generate-monthly`,
   soaSendOverdueReminders: `${API_BASE_URL}/api/soa/send-overdue-reminders`,
@@ -3920,5 +3923,75 @@ export async function notifyTournamentParents(tournamentId: number) {
     notified_parents_count?: number;
   }>(DASHBOARD_ENDPOINTS.tournamentNotify(tournamentId), {
     method: "POST",
+  });
+}
+
+
+export interface SOAFeeItem {
+  fee_id: number;
+  add: string;
+  name: string;
+  fee: number;
+  is_active: boolean;
+  created_at?: string;
+}
+
+export async function fetchSOAFees(): Promise<ApiResult<SOAFeeItem[]>> {
+  const res = await authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaFees);
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    return { ...res, data: [] };
+  }
+  const list = asObjectArray(res.data.fees).map((f) => ({
+    fee_id: Number(f.fee_id ?? f.id ?? 0) || 0,
+    add: String(f.add ?? f.name ?? ""),
+    name: String(f.name ?? f.add ?? ""),
+    fee: Number(f.fee ?? f.amount ?? 0) || 0,
+    is_active: typeof f.is_active === "boolean" ? f.is_active : true,
+    created_at: typeof f.created_at === "string" ? f.created_at : undefined,
+  }));
+  return { ...res, data: list };
+}
+
+export async function createSOAFee(payload: { add: string; fee: number }) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaFees, {
+    method: "POST",
+    body: {
+      add: payload.add.trim(),
+      fee: Number(payload.fee) || 0,
+    },
+  });
+}
+
+export async function updateSOAFee(
+  feeId: number,
+  payload: { add?: string; fee?: number; is_active?: boolean }
+) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaFeeById(feeId), {
+    method: "PUT",
+    body: {
+      ...(payload.add !== undefined ? { add: payload.add.trim() } : {}),
+      ...(payload.fee !== undefined ? { fee: Number(payload.fee) || 0 } : {}),
+      ...(payload.is_active !== undefined ? { is_active: payload.is_active } : {}),
+    },
+  });
+}
+
+export async function deleteSOAFee(feeId: number) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaFeeById(feeId), {
+    method: "DELETE",
+  });
+}
+
+export async function addFeeToSOA(
+  soaId: number,
+  payload: { add: string; fee: number; fee_id?: number }
+) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaItems(soaId), {
+    method: "POST",
+    body: {
+      add: payload.add.trim(),
+      fee: Number(payload.fee) || 0,
+      ...(payload.fee_id ? { fee_id: payload.fee_id } : {}),
+    },
   });
 }

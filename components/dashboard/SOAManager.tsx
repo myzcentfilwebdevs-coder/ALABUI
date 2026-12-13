@@ -4,23 +4,23 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Image from "next/image";
 import stadiumBg from "@/app/logo/backgoundimage.png";
 import {
+  addFeeToSOA,
   createSOA,
+  createSOAFee,
   deleteSOA,
+  deleteSOAFee,
   fetchAllPlayersRoster,
-  fetchSOAPreview,
+  fetchSOAFees,
   fetchSOAs,
-  fetchSOASettings,
   getLocalTodayISO,
   sendOverdueSOAReminders,
   submitSOAPayment,
-  updateSOASettings,
+  updateSOAFee,
   verifySOAPayment,
   type LinkedPlayer,
-  type PlayerSOAPreview,
+  type SOAFeeItem,
   type SOAListResponse,
   type SOARecord,
-  type SOASettings,
-  type TrainingBillingMode,
 } from "@/lib/api";
 import {
   CalendarIcon,
@@ -31,12 +31,10 @@ import {
   ReceiptIcon,
   RefreshIcon,
   SearchIcon,
-  SettingsIcon,
   TrashIcon,
 } from "@/components/icons";
 import CustomSelect from "@/components/ui/CustomSelect";
 import CustomDatePicker from "@/components/ui/CustomDatePicker";
-import CustomMonthPicker from "@/components/ui/CustomMonthPicker";
 import ConfirmModal from "./ConfirmModal";
 
 interface SOAManagerProps {
@@ -51,21 +49,9 @@ interface SOAManagerProps {
 
 interface DraftSOAItem {
   key: string;
-  fee_type_id: number;
-  fee_type: string;
-  tournament_id?: number | null;
-  description: string;
-  amount: string;
-  is_waived?: boolean;
-  waived_amount?: number;
+  add: string;
+  fee: string;
 }
-
-const FEE_TYPES = [
-  { id: 52, label: "Monthly Training Fee" },
-  { id: 53, label: "Registration Fee" },
-  { id: 54, label: "Tournament Fee" },
-  { id: 55, label: "Jersey / Kit Fee" },
-] as const;
 
 const PAYMENT_METHODS = ["GCash", "Maya", "Bank Transfer", "Cash"] as const;
 
@@ -102,6 +88,10 @@ function formatDateTime(raw: string): string {
   });
 }
 
+function getDefaultBillingPeriod(): string {
+  return new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+
 function statusPillClass(status: string): string {
   const s = status.toLowerCase();
   if (s === "paid") return "border-emerald-400/50 bg-emerald-500/20 text-emerald-300";
@@ -120,10 +110,9 @@ export default function SOAManager({
   onDataChanged,
 }: SOAManagerProps) {
   const isParent = roleId === 7;
-  const currentMonth = getLocalTodayISO().slice(0, 7);
 
   const [soaData, setSoaData] = useState<SOAListResponse | null>(null);
-  const [settings, setSettings] = useState<SOASettings | null>(null);
+  const [clubFees, setClubFees] = useState<SOAFeeItem[]>([]);
   const [players, setPlayers] = useState<LinkedPlayer[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -134,29 +123,21 @@ export default function SOAManager({
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "scholar" | "regular">("all");
 
-  // Modals
-  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
-  const [savingSettings, setSavingSettings] = useState<boolean>(false);
-  const [draftMode, setDraftMode] = useState<TrainingBillingMode>("fixed_monthly");
-  const [draftMonthlyFee, setDraftMonthlyFee] = useState<string>("1500");
-  const [draftPerSessionFee, setDraftPerSessionFee] = useState<string>("250");
-  const [draftRegFee, setDraftRegFee] = useState<string>("500");
-  const [draftJerseyFee, setDraftJerseyFee] = useState<string>("800");
-  const [draftDueDay, setDraftDueDay] = useState<string>("15");
-  const [draftScholarExempt, setDraftScholarExempt] = useState<boolean>(true);
-  const [draftAutoPullTournaments, setDraftAutoPullTournaments] = useState<boolean>(true);
-  const [draftRequireConsent, setDraftRequireConsent] = useState<boolean>(false);
+  // Manage Fees modal ("Mga Babayaran" — Add + Fee)
+  const [feesModalOpen, setFeesModalOpen] = useState<boolean>(false);
+  const [newFeeName, setNewFeeName] = useState<string>("");
+  const [newFeeAmount, setNewFeeAmount] = useState<string>("");
+  const [editingFeeId, setEditingFeeId] = useState<number | null>(null);
+  const [savingFee, setSavingFee] = useState<boolean>(false);
+  const [deletingFeeId, setDeletingFeeId] = useState<number | null>(null);
 
-  // Create single SOA modal
+  // Create SOA modal
   const [createOpen, setCreateOpen] = useState<boolean>(false);
   const [createPlayerId, setCreatePlayerId] = useState<string>("");
-  const [createMonth, setCreateMonth] = useState<string>(currentMonth);
-  const [createPeriod, setCreatePeriod] = useState<string>("");
+  const [createPeriod, setCreatePeriod] = useState<string>(getDefaultBillingPeriod());
   const [createDueDate, setCreateDueDate] = useState<string>(getLocalTodayISO());
   const [createNotes, setCreateNotes] = useState<string>("");
   const [createItems, setCreateItems] = useState<DraftSOAItem[]>([]);
-  const [singlePreview, setSinglePreview] = useState<PlayerSOAPreview | null>(null);
-  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
   const [creating, setCreating] = useState<boolean>(false);
 
   // Detail & Payment modal
@@ -166,8 +147,11 @@ export default function SOAManager({
   const [payRef, setPayRef] = useState<string>("");
   const [paySubmitting, setPaySubmitting] = useState<boolean>(false);
   const [verifyingId, setVerifyingId] = useState<number | null>(null);
+  const [extraItemName, setExtraItemName] = useState<string>("");
+  const [extraItemFee, setExtraItemFee] = useState<string>("");
+  const [addingExtraItem, setAddingExtraItem] = useState<boolean>(false);
 
-  // Delete confirm
+  // Delete confirm & Overdue reminders
   const [deletingSOA, setDeletingSOA] = useState<SOARecord | null>(null);
   const [deletingBusy, setDeletingBusy] = useState<boolean>(false);
   const [sendingReminders, setSendingReminders] = useState<boolean>(false);
@@ -181,9 +165,9 @@ export default function SOAManager({
   const loadAll = useCallback(async (): Promise<SOAListResponse | null> => {
     setLoading(true);
     setError(null);
-    const [soasRes, settingsRes, playersRes] = await Promise.all([
+    const [soasRes, feesRes, playersRes] = await Promise.all([
       fetchSOAs(),
-      fetchSOASettings(),
+      fetchSOAFees(),
       isAdmin || canManage ? fetchAllPlayersRoster() : Promise.resolve(null),
     ]);
     setLoading(false);
@@ -199,8 +183,8 @@ export default function SOAManager({
       setError(soasRes.message || "Failed to load Statements of Account.");
     }
 
-    if (settingsRes.ok && settingsRes.data) {
-      setSettings(settingsRes.data);
+    if (feesRes.ok) {
+      setClubFees(feesRes.data);
     }
 
     if (playersRes && playersRes.ok) {
@@ -217,113 +201,44 @@ export default function SOAManager({
     return () => clearTimeout(t);
   }, [loadAll]);
 
-  function openSettingsModal() {
-    const s = settings ?? {
-      setting_id: 1,
-      training_billing_mode: "fixed_monthly" as TrainingBillingMode,
-      monthly_training_fee: 1500,
-      per_session_fee: 250,
-      default_registration_fee: 500,
-      default_jersey_fee: 800,
-      default_due_day: 15,
-      scholar_exempt_training: true,
-      auto_pull_tournaments: true,
-      require_parent_consent_for_tournament_fee: false,
-    };
-    setDraftMode(s.training_billing_mode);
-    setDraftMonthlyFee(String(s.monthly_training_fee));
-    setDraftPerSessionFee(String(s.per_session_fee));
-    setDraftRegFee(String(s.default_registration_fee));
-    setDraftJerseyFee(String(s.default_jersey_fee));
-    setDraftDueDay(String(s.default_due_day));
-    setDraftScholarExempt(s.scholar_exempt_training);
-    setDraftAutoPullTournaments(s.auto_pull_tournaments);
-    setDraftRequireConsent(s.require_parent_consent_for_tournament_fee);
-    setSettingsOpen(true);
-  }
-
-  async function handleSaveSettings(e: FormEvent) {
-    e.preventDefault();
-    setSavingSettings(true);
-    const res = await updateSOASettings({
-      training_billing_mode: draftMode,
-      monthly_training_fee: Math.max(0, Number(draftMonthlyFee) || 0),
-      per_session_fee: Math.max(0, Number(draftPerSessionFee) || 0),
-      default_registration_fee: Math.max(0, Number(draftRegFee) || 0),
-      default_jersey_fee: Math.max(0, Number(draftJerseyFee) || 0),
-      default_due_day: Math.min(31, Math.max(1, Number(draftDueDay) || 15)),
-      scholar_exempt_training: draftScholarExempt,
-      auto_pull_tournaments: draftAutoPullTournaments,
-      require_parent_consent_for_tournament_fee: draftRequireConsent,
-    });
-    setSavingSettings(false);
-    if (res.ok && res.data) {
-      setSettings(res.data);
-      setSettingsOpen(false);
-      setToast({ type: "success", message: "Club SOA fee settings saved." });
-    } else {
-      setToast({ type: "error", message: res.message || "Failed to save SOA settings." });
-    }
-  }
-
-  const loadSinglePreview = useCallback(async (playerIdNum: number, month: string) => {
-    if (!playerIdNum) {
-      setSinglePreview(null);
-      return;
-    }
-    setPreviewLoading(true);
-    const res = await fetchSOAPreview({ player_id: playerIdNum, month });
-    setPreviewLoading(false);
-
-    if (res.ok && res.data?.preview) {
-      const prev = res.data.preview;
-      setSinglePreview(prev);
-      setCreatePeriod(prev.billing_period);
-      setCreateDueDate(prev.due_date);
-      setCreateNotes(prev.training_waived ? "Full Scholar — Training fee waived." : "");
-      setCreateItems(
-        prev.items.map((it, idx) => ({
-          key: `auto-${idx}-${Date.now()}`,
-          fee_type_id: it.fee_type_id,
-          fee_type: it.fee_type,
-          tournament_id: it.tournament_id ?? null,
-          description: it.description,
-          amount: String(it.amount),
-          is_waived: it.is_waived,
-          waived_amount: it.waived_amount,
-        }))
-      );
-    } else {
-      setSinglePreview(null);
-    }
-  }, []);
-
   function openCreateModal() {
     const firstId = players[0]?.player_user_id ? String(players[0].player_user_id) : "";
     setCreatePlayerId(firstId);
-    setCreateMonth(currentMonth);
+    setCreatePeriod(getDefaultBillingPeriod());
+    setCreateDueDate(getLocalTodayISO());
+    setCreateNotes("");
+    setCreateItems(
+      clubFees.length > 0
+        ? [
+            {
+              key: `init-${Date.now()}`,
+              add: clubFees[0].name,
+              fee: String(clubFees[0].fee),
+            },
+          ]
+        : [{ key: `init-${Date.now()}`, add: "", fee: "" }]
+    );
     setCreateOpen(true);
-    if (firstId) {
-      void loadSinglePreview(Number(firstId), currentMonth);
-    }
   }
 
-  function addPresetItem(feeTypeId: number, label: string, defaultAmount: number) {
+  function addDraftItem(addName: string, feeAmount: number) {
     setCreateItems((prev) => [
       ...prev,
       {
-        key: `custom-${Date.now()}-${Math.random()}`,
-        fee_type_id: feeTypeId,
-        fee_type: label,
-        tournament_id: null,
-        description: label,
-        amount: String(defaultAmount),
+        key: `item-${Date.now()}-${Math.random()}`,
+        add: addName,
+        fee: String(feeAmount),
       },
     ]);
   }
 
+  const selectedCreatePlayer = useMemo(
+    () => players.find((p) => String(p.player_user_id) === createPlayerId) ?? null,
+    [players, createPlayerId]
+  );
+
   const createTotal = useMemo(
-    () => createItems.reduce((sum, it) => sum + (Number(it.amount) || 0), 0),
+    () => createItems.reduce((sum, it) => sum + (Number(it.fee) || 0), 0),
     [createItems]
   );
 
@@ -338,19 +253,25 @@ export default function SOAManager({
       setToast({ type: "error", message: "Billing period and due date are required." });
       return;
     }
+    const validItems = createItems
+      .map((it) => ({
+        description: it.add.trim(),
+        amount: Math.max(0, Number(it.fee) || 0),
+      }))
+      .filter((it) => it.description !== "");
+
+    if (validItems.length === 0) {
+      setToast({ type: "error", message: "Add at least one fee item." });
+      return;
+    }
+
     setCreating(true);
     const res = await createSOA({
       player_id: pid,
       billing_period: createPeriod.trim(),
       due_date: createDueDate.trim(),
       notes: createNotes.trim(),
-      items: createItems.map((it) => ({
-        fee_type_id: it.fee_type_id,
-        fee_type: it.fee_type,
-        tournament_id: it.tournament_id ?? null,
-        description: it.description.trim() || it.fee_type,
-        amount: Math.max(0, Number(it.amount) || 0),
-      })),
+      items: validItems,
     });
     setCreating(false);
 
@@ -364,11 +285,96 @@ export default function SOAManager({
     }
   }
 
+  async function handleSaveClubFee(e: FormEvent) {
+    e.preventDefault();
+    const cleanName = newFeeName.trim();
+    const numFee = Number(newFeeAmount);
+    if (!cleanName) {
+      setToast({ type: "error", message: "Please enter the fee name." });
+      return;
+    }
+    if (Number.isNaN(numFee) || numFee < 0) {
+      setToast({ type: "error", message: "Please enter a valid fee amount." });
+      return;
+    }
+
+    setSavingFee(true);
+    const res = editingFeeId
+      ? await updateSOAFee(editingFeeId, { add: cleanName, fee: numFee })
+      : await createSOAFee({ add: cleanName, fee: numFee });
+    setSavingFee(false);
+
+    if (res.ok) {
+      setNewFeeName("");
+      setNewFeeAmount("");
+      setEditingFeeId(null);
+      setToast({
+        type: "success",
+        message: editingFeeId
+          ? `Updated "${cleanName}".`
+          : `Added "${cleanName}" (${formatPeso(numFee)}).`,
+      });
+      const latest = await fetchSOAFees();
+      if (latest.ok) setClubFees(latest.data);
+    } else {
+      setToast({ type: "error", message: res.message || "Failed to save fee." });
+    }
+  }
+
+  async function handleDeleteClubFee(feeItem: SOAFeeItem) {
+    setDeletingFeeId(feeItem.fee_id);
+    const res = await deleteSOAFee(feeItem.fee_id);
+    setDeletingFeeId(null);
+    if (res.ok) {
+      setClubFees((prev) => prev.filter((f) => f.fee_id !== feeItem.fee_id));
+      if (editingFeeId === feeItem.fee_id) {
+        setEditingFeeId(null);
+        setNewFeeName("");
+        setNewFeeAmount("");
+      }
+      setToast({ type: "success", message: `Deleted "${feeItem.name}".` });
+    } else {
+      setToast({ type: "error", message: res.message || "Failed to delete fee." });
+    }
+  }
+
+  async function handleAddExtraItemToSOA(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedSOA) return;
+    const cleanName = extraItemName.trim();
+    const numFee = Number(extraItemFee);
+    if (!cleanName || Number.isNaN(numFee) || numFee < 0) {
+      setToast({ type: "error", message: "Enter a valid fee name and amount." });
+      return;
+    }
+    setAddingExtraItem(true);
+    const res = await addFeeToSOA(selectedSOA.soa_id, { add: cleanName, fee: numFee });
+    setAddingExtraItem(false);
+    if (res.ok) {
+      setExtraItemName("");
+      setExtraItemFee("");
+      setToast({
+        type: "success",
+        message: `Added "${cleanName}" (${formatPeso(numFee)}) to ${selectedSOA.soa_number}.`,
+      });
+      const latest = await loadAll();
+      const refreshed = latest?.soas.find((s) => s.soa_id === selectedSOA.soa_id);
+      if (refreshed) {
+        setPayAmount(refreshed.balance > 0 ? String(refreshed.balance) : "");
+      }
+      if (onDataChanged) onDataChanged();
+    } else {
+      setToast({ type: "error", message: res.message || "Failed to add fee to SOA." });
+    }
+  }
+
   function openDetailModal(soa: SOARecord) {
     setSelectedSOA(soa);
     setPayAmount(soa.balance > 0 ? String(soa.balance) : "");
     setPayMethod("GCash");
     setPayRef("");
+    setExtraItemName("");
+    setExtraItemFee("");
   }
 
   async function handleSubmitPayment(e: FormEvent) {
@@ -518,8 +524,8 @@ export default function SOAManager({
               </h2>
               <p className="text-xs text-blue-100/80 sm:text-sm">
                 {isParent
-                  ? "View your children's billing statements, Full Scholar waivers, and payment records."
-                  : "Auto-compute training & tournament fees, waive Full Scholar training fees, and track payments."}
+                  ? "View your children's billing statements and submit payment references."
+                  : "Add club payables, issue player statements, and track payments."}
               </p>
             </div>
           </div>
@@ -537,11 +543,16 @@ export default function SOAManager({
               </button>
               <button
                 type="button"
-                onClick={openSettingsModal}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-[#051542]/85 px-3.5 py-2.5 text-xs font-bold text-sky-100 transition hover:border-sky-300 hover:bg-blue-700/60"
+                onClick={() => {
+                  setEditingFeeId(null);
+                  setNewFeeName("");
+                  setNewFeeAmount("");
+                  setFeesModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-3.5 py-2.5 text-xs font-bold text-emerald-100 transition hover:bg-emerald-500/35"
               >
-                <SettingsIcon className="h-4 w-4 text-sky-300" />
-                Fee Settings
+                <PlusIcon className="h-4 w-4 text-emerald-300" />
+                Manage Fees ({clubFees.length})
               </button>
               <button
                 type="button"
@@ -556,35 +567,6 @@ export default function SOAManager({
         </div>
       </div>
 
-      {/* ==================== ACTIVE BILLING RULE STRIP ==================== */}
-      {settings && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-400/25 bg-[#041033]/85 px-4 py-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 font-bold text-sky-200">
-              {settings.training_billing_mode === "per_session"
-                ? `Per-Session Mode: ${formatPeso(settings.per_session_fee)} / present session`
-                : `Fixed Monthly Mode: ${formatPeso(settings.monthly_training_fee)} / month`}
-            </span>
-            <span className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1 font-bold text-amber-200">
-              ★ Full Scholars:{" "}
-              {settings.scholar_exempt_training ? "Training Fee Waived (₱0)" : "Standard Rate"}
-            </span>
-            <span className="rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-1 font-semibold text-emerald-200">
-              Auto-Pull Tournament Fees: {settings.auto_pull_tournaments ? "ON" : "OFF"}
-            </span>
-          </div>
-          {canManage && (
-            <button
-              type="button"
-              onClick={openSettingsModal}
-              className="text-xs font-bold text-sky-300 hover:text-white"
-            >
-              Change Rates →
-            </button>
-          )}
-        </div>
-      )}
-
       {/* ==================== 4 KPI CARDS ==================== */}
       <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4">
         <div className="dash-card min-w-0 rounded-2xl p-3.5 sm:p-4">
@@ -594,9 +576,7 @@ export default function SOAManager({
           <p className="mt-1 truncate text-base font-extrabold text-white sm:text-2xl">
             {formatPeso(kpi.totalBilled)}
           </p>
-          <p className="mt-0.5 text-[11px] text-sky-300">
-            {soaData?.count ?? 0} statement(s)
-          </p>
+          <p className="mt-0.5 text-[11px] text-sky-300">{soaData?.count ?? 0} statement(s)</p>
         </div>
 
         <div className="dash-card min-w-0 rounded-2xl p-3.5 sm:p-4">
@@ -721,11 +701,18 @@ export default function SOAManager({
             <p className="mt-3 text-sm font-bold text-white">No Statements of Account found</p>
             <p className="mt-1 max-w-sm text-xs text-blue-200/70">
               {canManage
-                ? "Configure your club's training rates in Fee Settings, then create a Statement of Account."
+                ? "Add your club payables in Manage Fees, then click Create SOA to bill a player."
                 : "No billing statements have been issued for your linked children yet."}
             </p>
             {canManage && (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFeesModalOpen(true)}
+                  className="rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-4 py-2 text-xs font-bold text-emerald-100"
+                >
+                  + Manage Fees
+                </button>
                 <button
                   type="button"
                   onClick={openCreateModal}
@@ -924,206 +911,7 @@ export default function SOAManager({
         )}
       </div>
 
-      {/* ==================== FEE SETTINGS MODAL ==================== */}
-      {settingsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-          <div
-            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
-            onClick={() => setSettingsOpen(false)}
-          />
-          <div className="dash-card sidebar-scroll relative z-10 max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-sky-400/35 p-4 shadow-2xl sm:p-5">
-            <div className="mb-4 flex items-center justify-between border-b border-blue-400/20 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-white">Club SOA Fee Settings</h3>
-                <p className="text-xs text-blue-200/75">
-                  Configure how ALAB FC auto-computes monthly training and tournament fees.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-                className="rounded-lg p-1 text-blue-200 hover:bg-white/10"
-              >
-                <CloseIcon className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveSettings} className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-bold text-blue-100">
-                  Training Fee Computation Mode
-                </label>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => setDraftMode("fixed_monthly")}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      draftMode === "fixed_monthly"
-                        ? "border-sky-400 bg-sky-500/20 text-white"
-                        : "border-blue-400/20 bg-[#040f30] text-blue-200/75"
-                    }`}
-                  >
-                    <p className="text-xs font-bold">Fixed Monthly Fee</p>
-                    <p className="mt-0.5 text-[10.5px] opacity-80">
-                      Same flat monthly rate for every regular player.
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDraftMode("per_session")}
-                    className={`rounded-xl border p-3 text-left transition ${
-                      draftMode === "per_session"
-                        ? "border-sky-400 bg-sky-500/20 text-white"
-                        : "border-blue-400/20 bg-[#040f30] text-blue-200/75"
-                    }`}
-                  >
-                    <p className="text-xs font-bold">Per-Session (Attendance)</p>
-                    <p className="mt-0.5 text-[10.5px] opacity-80">
-                      Present sessions in month × rate per session.
-                    </p>
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Fixed Monthly Training Fee (₱)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={draftMonthlyFee}
-                    onChange={(e) => setDraftMonthlyFee(e.target.value)}
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm font-bold text-white focus:border-sky-400 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Per-Session Training Rate (₱)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={draftPerSessionFee}
-                    onChange={(e) => setDraftPerSessionFee(e.target.value)}
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm font-bold text-white focus:border-sky-400 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Default Registration Fee (₱)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={draftRegFee}
-                    onChange={(e) => setDraftRegFee(e.target.value)}
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Default Jersey / Kit Fee (₱)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={draftJerseyFee}
-                    onChange={(e) => setDraftJerseyFee(e.target.value)}
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-blue-200">
-                  Default Monthly Due Day (1–31)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={draftDueDay}
-                  onChange={(e) => setDraftDueDay(e.target.value)}
-                  className="w-32 rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-2.5 rounded-xl border border-blue-400/20 bg-[#030c28]/80 p-3.5 text-xs">
-                <label className="flex cursor-pointer items-start gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={draftScholarExempt}
-                    onChange={(e) => setDraftScholarExempt(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-amber-400"
-                  />
-                  <span>
-                    <strong className="text-amber-200">Full Scholar: Waive Training Fee (₱0)</strong>
-                    <span className="block text-[11px] text-blue-200/70">
-                      Full Scholars pay ₱0 for training but still get billed for Tournament / Jersey fees.
-                    </span>
-                  </span>
-                </label>
-
-                <label className="flex cursor-pointer items-start gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={draftAutoPullTournaments}
-                    onChange={(e) => setDraftAutoPullTournaments(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-sky-400"
-                  />
-                  <span>
-                    <strong className="text-white">Auto-Pull Tournament Registration Fees</strong>
-                    <span className="block text-[11px] text-blue-200/70">
-                      Automatically adds unbilled tournament fees for rostered players in that billing month.
-                    </span>
-                  </span>
-                </label>
-
-                <label className="flex cursor-pointer items-start gap-2.5">
-                  <input
-                    type="checkbox"
-                    checked={draftRequireConsent}
-                    onChange={(e) => setDraftRequireConsent(e.target.checked)}
-                    disabled={!draftAutoPullTournaments}
-                    className="mt-0.5 h-4 w-4 accent-sky-400 disabled:opacity-40"
-                  />
-                  <span className={!draftAutoPullTournaments ? "opacity-50" : ""}>
-                    <strong className="text-white">Only Pull Approved Parent Consent</strong>
-                    <span className="block text-[11px] text-blue-200/70">
-                      If checked, only tournaments where parent consent is approved will be auto-billed.
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(false)}
-                  className="rounded-xl border border-blue-400/25 px-4 py-2 text-xs font-semibold text-blue-200"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingSettings}
-                  className="rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-5 py-2 text-xs font-bold text-white disabled:opacity-50"
-                >
-                  {savingSettings ? "Saving..." : "Save Settings"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== CREATE SINGLE SOA MODAL ==================== */}
+      {/* ==================== CREATE SOA MODAL ==================== */}
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
           <div
@@ -1135,7 +923,7 @@ export default function SOAManager({
               <div>
                 <h3 className="text-base font-bold text-white">Create Statement of Account</h3>
                 <p className="text-xs text-blue-200/75">
-                  Auto-computes Training Fee (waived for Full Scholars) + Rostered Tournament Fees.
+                  Select a player and pick from your saved fees or add custom charges.
                 </p>
               </div>
               <button
@@ -1148,94 +936,42 @@ export default function SOAManager({
             </div>
 
             <form onSubmit={handleCreateSOA} className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">Player</label>
-                  <CustomSelect
-                    ariaLabel="Select player"
-                    searchable
-                    searchPlaceholder="Search player, age group, or scholar..."
-                    value={createPlayerId}
-                    onChange={(val) => {
-                      setCreatePlayerId(val);
-                      void loadSinglePreview(Number(val), createMonth);
-                    }}
-                    options={players.map((p) => ({
-                      value: String(p.player_user_id),
-                      label: `${p.full_name}${p.is_scholar ? " ★ Scholar" : ""}`,
-                      sublabel: p.age_category || undefined,
-                      keywords: [p.full_name, p.age_category, p.is_scholar ? "scholar full scholar" : "regular"]
-                        .filter(Boolean)
-                        .join(" "),
-                    }))}
-                    className="w-full"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Billing Month
-                  </label>
-                  <CustomMonthPicker
-                    ariaLabel="Select billing month"
-                    size="md"
-                    value={createMonth}
-                    onChange={(m) => {
-                      setCreateMonth(m);
-                      if (createPlayerId) void loadSinglePreview(Number(createPlayerId), m);
-                    }}
-                  />
-                </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-blue-200">Player</label>
+                <CustomSelect
+                  ariaLabel="Select player"
+                  searchable
+                  searchPlaceholder="Search player, age group, or scholar..."
+                  value={createPlayerId}
+                  onChange={setCreatePlayerId}
+                  options={players.map((p) => ({
+                    value: String(p.player_user_id),
+                    label: `${p.full_name}${p.is_scholar ? " ★ Scholar" : ""}`,
+                    sublabel: p.age_category || undefined,
+                    keywords: [p.full_name, p.age_category, p.is_scholar ? "scholar full scholar" : "regular"]
+                      .filter(Boolean)
+                      .join(" "),
+                  }))}
+                  className="w-full"
+                />
+                {selectedCreatePlayer?.is_scholar && (
+                  <p className="mt-1.5 text-[11px] font-semibold text-amber-200">
+                    ★ Full Scholar player — you can waive training fees and only add applicable charges.
+                  </p>
+                )}
               </div>
 
-              {previewLoading && (
-                <p className="text-xs text-sky-300">Auto-computing training & tournament fees...</p>
-              )}
-
-              {singlePreview && !previewLoading && (
-                <div className="rounded-xl border border-sky-400/30 bg-[#030c28]/85 p-3.5 text-xs space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-white">{singlePreview.player_name}</span>
-                      {singlePreview.is_scholar ? (
-                        <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                          ★ Full Scholar (Training Waived)
-                        </span>
-                      ) : (
-                        <span className="rounded-full border border-blue-400/30 bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-200">
-                          Regular Player
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-blue-200/80">
-                      Attendance in {singlePreview.billing_period}:{" "}
-                      <strong className="text-white">{singlePreview.present_sessions}</strong> session(s)
-                    </span>
-                  </div>
-                  {singlePreview.training_waived && singlePreview.training_waived_value > 0 && (
-                    <p className="text-[11px] text-amber-200">
-                      Training Fee of {formatPeso(singlePreview.training_waived_value)} is automatically waived to ₱0.00.
-                    </p>
-                  )}
-                  {singlePreview.existing_soa_id && (
-                    <p className="text-[11px] font-bold text-rose-300">
-                      Note: This player already has {singlePreview.existing_soa_number} for{" "}
-                      {singlePreview.billing_period}.
-                    </p>
-                  )}
-                </div>
-              )}
-
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Billing Period Label
+                    Billing Period
                   </label>
                   <input
                     type="text"
                     required
                     value={createPeriod}
                     onChange={(e) => setCreatePeriod(e.target.value)}
-                    placeholder="November 2026"
+                    placeholder="December 2026"
                     className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
                   />
                 </div>
@@ -1250,35 +986,27 @@ export default function SOAManager({
                 </div>
               </div>
 
-              {/* Line Items */}
-              <div className="space-y-2">
+              {/* Fee Items */}
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-blue-100">Fee Line Items</label>
+                  <label className="text-xs font-bold text-blue-100">Fee Items (Add &amp; Fee)</label>
                   <div className="flex flex-wrap gap-1.5">
+                    {clubFees.map((cf) => (
+                      <button
+                        key={`cf-btn-${cf.fee_id}`}
+                        type="button"
+                        onClick={() => addDraftItem(cf.name, cf.fee)}
+                        className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-500/30"
+                      >
+                        + {cf.name} ({formatPeso(cf.fee)})
+                      </button>
+                    ))}
                     <button
                       type="button"
-                      onClick={() =>
-                        addPresetItem(53, "Registration Fee", settings?.default_registration_fee ?? 500)
-                      }
+                      onClick={() => addDraftItem("", 0)}
                       className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[10.5px] font-bold text-sky-200 hover:bg-sky-500/30"
                     >
-                      + Registration
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        addPresetItem(55, "Jersey / Kit Fee", settings?.default_jersey_fee ?? 800)
-                      }
-                      className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[10.5px] font-bold text-sky-200 hover:bg-sky-500/30"
-                    >
-                      + Jersey / Kit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addPresetItem(54, "Tournament Fee", 0)}
-                      className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[10.5px] font-bold text-sky-200 hover:bg-sky-500/30"
-                    >
-                      + Custom Fee
+                      + Custom Row
                     </button>
                   </div>
                 </div>
@@ -1289,53 +1017,33 @@ export default function SOAManager({
                       key={it.key}
                       className="grid grid-cols-12 items-center gap-2 rounded-xl border border-blue-400/20 bg-[#040f30]/80 p-2.5"
                     >
-                      <CustomSelect
-                        ariaLabel="Select fee type"
-                        size="xs"
-                        value={String(it.fee_type_id)}
-                        onChange={(val) => {
-                          const id = Number(val);
-                          const ft = FEE_TYPES.find((f) => f.id === id);
-                          setCreateItems((prev) =>
-                            prev.map((row) =>
-                              row.key === it.key
-                                ? { ...row, fee_type_id: id, fee_type: ft?.label ?? row.fee_type }
-                                : row
-                            )
-                          );
-                        }}
-                        options={FEE_TYPES.map((ft) => ({
-                          value: String(ft.id),
-                          label: ft.label,
-                        }))}
-                        className="col-span-12 w-full sm:col-span-4"
-                      />
                       <input
                         type="text"
-                        value={it.description}
+                        value={it.add}
                         onChange={(e) =>
                           setCreateItems((prev) =>
                             prev.map((row) =>
-                              row.key === it.key ? { ...row, description: e.target.value } : row
+                              row.key === it.key ? { ...row, add: e.target.value } : row
                             )
                           )
                         }
-                        placeholder="Description"
-                        className="col-span-12 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none sm:col-span-5"
+                        placeholder="Fee name (e.g. Monthly Training, Uniform Fee)"
+                        className="col-span-12 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none sm:col-span-7"
                       />
                       <input
                         type="number"
                         min={0}
                         step="0.01"
-                        value={it.amount}
+                        value={it.fee}
                         onChange={(e) =>
                           setCreateItems((prev) =>
                             prev.map((row) =>
-                              row.key === it.key ? { ...row, amount: e.target.value } : row
+                              row.key === it.key ? { ...row, fee: e.target.value } : row
                             )
                           )
                         }
-                        className="col-span-10 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-right text-xs font-bold text-white focus:border-sky-400 focus:outline-none sm:col-span-2"
+                        placeholder="0.00"
+                        className="col-span-10 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-right text-xs font-bold text-white focus:border-sky-400 focus:outline-none sm:col-span-4"
                       />
                       <button
                         type="button"
@@ -1352,7 +1060,7 @@ export default function SOAManager({
                 </div>
 
                 <div className="flex items-center justify-between rounded-xl border border-sky-400/30 bg-sky-500/10 px-3.5 py-2.5">
-                  <span className="text-xs font-bold text-sky-200">Computed Total Due</span>
+                  <span className="text-xs font-bold text-sky-200">Total Amount Due</span>
                   <span className="text-base font-extrabold text-white">
                     {formatPeso(createTotal)}
                   </span>
@@ -1442,7 +1150,9 @@ export default function SOAManager({
                       <div key={it.item_id} className="flex items-center justify-between gap-3 py-2">
                         <div>
                           <p className="font-semibold text-white">{it.description}</p>
-                          <p className="text-[10.5px] text-blue-200/70">{it.fee_type}</p>
+                          {it.fee_type && it.fee_type !== "Fee" && (
+                            <p className="text-[10.5px] text-blue-200/70">{it.fee_type}</p>
+                          )}
                         </div>
                         <span
                           className={`font-bold ${
@@ -1473,6 +1183,61 @@ export default function SOAManager({
                     </p>
                   </div>
                 </div>
+
+                {canManage && (
+                  <form
+                    onSubmit={handleAddExtraItemToSOA}
+                    className="mt-3 space-y-2 border-t border-blue-400/15 pt-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
+                        Add Charge to This SOA
+                      </span>
+                      {clubFees.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {clubFees.map((cf) => (
+                            <button
+                              key={`det-cf-${cf.fee_id}`}
+                              type="button"
+                              onClick={() => {
+                                setExtraItemName(cf.name);
+                                setExtraItemFee(String(cf.fee));
+                              }}
+                              className="rounded-md border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                            >
+                              {cf.name} ({formatPeso(cf.fee)})
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="text"
+                        value={extraItemName}
+                        onChange={(e) => setExtraItemName(e.target.value)}
+                        placeholder="Fee name (Add)"
+                        className="min-w-[160px] flex-1 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={extraItemFee}
+                        onChange={(e) => setExtraItemFee(e.target.value)}
+                        placeholder="Fee (₱)"
+                        className="w-28 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-right text-xs font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={addingExtraItem}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {addingExtraItem ? "Adding..." : "+ Add"}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
 
               {/* Payment History */}
@@ -1604,16 +1369,153 @@ export default function SOAManager({
                 <p className="text-xs italic text-blue-200/75">Notes: {selectedSOA.notes}</p>
               )}
 
-              {canManage && selectedSOA.balance > 0 && selectedSOA.status.toLowerCase() === "overdue" && (
-                <div className="flex justify-end border-t border-blue-400/15 pt-3">
+              {canManage &&
+                selectedSOA.balance > 0 &&
+                selectedSOA.status.toLowerCase() === "overdue" && (
+                  <div className="flex justify-end border-t border-blue-400/15 pt-3">
+                    <button
+                      type="button"
+                      disabled={sendingReminders}
+                      onClick={() => void handleSendOverdueReminders(selectedSOA.soa_id, true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-4 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/35 disabled:opacity-50"
+                    >
+                      {sendingReminders ? "Sending..." : "Send Overdue Reminder Email Now"}
+                    </button>
+                  </div>
+                )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MANAGE CLUB SOA FEES MODAL ==================== */}
+      {feesModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
+            onClick={() => setFeesModalOpen(false)}
+          />
+          <div className="dash-card sidebar-scroll relative z-10 max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-emerald-400/35 p-4 shadow-2xl sm:p-5">
+            <div className="mb-4 flex items-center justify-between border-b border-blue-400/20 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white">Manage Club Fees (Mga Babayaran)</h3>
+                <p className="text-xs text-blue-200/75">
+                  Add reusable payables that Admin can quickly apply to any player&apos;s SOA.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeesModalOpen(false)}
+                className="rounded-lg p-1 text-blue-200 hover:bg-white/10"
+              >
+                <CloseIcon className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveClubFee}
+              className="mb-4 space-y-3 rounded-xl border border-blue-400/20 bg-[#040f30]/80 p-3.5"
+            >
+              <div className="grid gap-2.5 sm:grid-cols-12">
+                <div className="sm:col-span-7">
+                  <label className="mb-1 block text-[11px] font-semibold text-blue-200">
+                    Fee Name (Add)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newFeeName}
+                    onChange={(e) => setNewFeeName(e.target.value)}
+                    placeholder="e.g. Monthly Training, Uniform Fee, ID Card"
+                    className="w-full rounded-xl border border-blue-400/25 bg-[#06184a] px-3 py-2 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-5">
+                  <label className="mb-1 block text-[11px] font-semibold text-blue-200">
+                    Fee Amount (₱)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    required
+                    value={newFeeAmount}
+                    onChange={(e) => setNewFeeAmount(e.target.value)}
+                    placeholder="500.00"
+                    className="w-full rounded-xl border border-blue-400/25 bg-[#06184a] px-3 py-2 text-right text-xs font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                {editingFeeId && (
                   <button
                     type="button"
-                    disabled={sendingReminders}
-                    onClick={() => void handleSendOverdueReminders(selectedSOA.soa_id, true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-4 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/35 disabled:opacity-50"
+                    onClick={() => {
+                      setEditingFeeId(null);
+                      setNewFeeName("");
+                      setNewFeeAmount("");
+                    }}
+                    className="rounded-lg border border-blue-400/25 px-3 py-1.5 text-xs font-semibold text-blue-200"
                   >
-                    {sendingReminders ? "Sending..." : "Send Overdue Reminder Email Now"}
+                    Cancel Edit
                   </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={savingFee}
+                  className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  {savingFee ? "Saving..." : editingFeeId ? "Update Fee" : "Add Fee"}
+                </button>
+              </div>
+            </form>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                Saved Fees ({clubFees.length})
+              </p>
+              {clubFees.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-blue-400/25 py-6 text-center text-xs text-blue-200/70">
+                  No club fees added yet. Add your first payable above!
+                </p>
+              ) : (
+                <div className="sidebar-scroll max-h-64 space-y-2 overflow-y-auto pr-1">
+                  {clubFees.map((f) => (
+                    <div
+                      key={f.fee_id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-blue-400/20 bg-[#040f30]/85 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-bold text-white">{f.name}</p>
+                        <p className="font-mono text-[11px] font-semibold text-emerald-300">
+                          {formatPeso(f.fee)}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingFeeId(f.fee_id);
+                            setNewFeeName(f.name);
+                            setNewFeeAmount(String(f.fee));
+                          }}
+                          className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/30"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingFeeId === f.fee_id}
+                          onClick={() => void handleDeleteClubFee(f)}
+                          className="rounded-lg border border-rose-400/35 bg-rose-500/15 p-1.5 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
+                          aria-label={`Delete ${f.name}`}
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
