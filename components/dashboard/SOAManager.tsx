@@ -11,6 +11,8 @@ import {
   deleteSOA,
   deleteSOAFee,
   fetchAllPlayersRoster,
+  fetchParentPlayers,
+  fetchParents,
   fetchSOAFees,
   fetchSOAs,
   getLocalTodayISO,
@@ -19,6 +21,7 @@ import {
   updateSOAFee,
   verifySOAPayment,
   type LinkedPlayer,
+  type ParentOption,
   type SOAFeeItem,
   type SOAListResponse,
   type SOARecord,
@@ -38,6 +41,7 @@ import {
   RefreshIcon,
   SearchIcon,
   TrashIcon,
+  UserIcon,
   UsersIcon,
 } from "@/components/icons";
 import CustomSelect from "@/components/ui/CustomSelect";
@@ -130,6 +134,7 @@ export default function SOAManager({
   const [activeTab, setActiveTab] = useState<SOATab>("statements");
   const [soaData, setSoaData] = useState<SOAListResponse | null>(null);
   const [clubFees, setClubFees] = useState<SOAFeeItem[]>([]);
+  const [parents, setParents] = useState<ParentOption[]>([]);
   const [players, setPlayers] = useState<LinkedPlayer[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -148,9 +153,12 @@ export default function SOAManager({
   const [deletingFee, setDeletingFee] = useState<SOAFeeItem | null>(null);
   const [deletingFeeBusy, setDeletingFeeBusy] = useState<boolean>(false);
 
-  // Create SOA modal state
+  // Create SOA modal state (Parent-first -> Linked Players)
   const [createOpen, setCreateOpen] = useState<boolean>(false);
-  const [createPlayerId, setCreatePlayerId] = useState<string>("");
+  const [createParentId, setCreateParentId] = useState<string>("");
+  const [parentLinkedPlayers, setParentLinkedPlayers] = useState<LinkedPlayer[]>([]);
+  const [loadingParentPlayers, setLoadingParentPlayers] = useState<boolean>(false);
+  const [selectedPlayerIds, setSelectedPlayerIds] = useState<number[]>([]);
   const [createPeriod, setCreatePeriod] = useState<string>("");
   const [periodSuggestions, setPeriodSuggestions] = useState<string[]>([]);
   const [createDueDate, setCreateDueDate] = useState<string>("");
@@ -184,9 +192,10 @@ export default function SOAManager({
   const loadAll = useCallback(async (): Promise<SOAListResponse | null> => {
     setLoading(true);
     setError(null);
-    const [soasRes, feesRes, playersRes] = await Promise.all([
+    const [soasRes, feesRes, parentsRes, playersRes] = await Promise.all([
       fetchSOAs(),
       canManage ? fetchSOAFees() : Promise.resolve({ ok: true, data: [] as SOAFeeItem[] }),
+      isAdmin || canManage ? fetchParents() : Promise.resolve(null),
       isAdmin || canManage ? fetchAllPlayersRoster() : Promise.resolve(null),
     ]);
     setLoading(false);
@@ -206,6 +215,10 @@ export default function SOAManager({
       setClubFees(feesRes.data);
     }
 
+    if (parentsRes && parentsRes.ok) {
+      setParents(parentsRes.data);
+    }
+
     if (playersRes && playersRes.ok) {
       setPlayers(playersRes.data);
     }
@@ -220,11 +233,69 @@ export default function SOAManager({
     return () => clearTimeout(t);
   }, [loadAll]);
 
+  const rosterById = useMemo(() => {
+    const map = new Map<number, LinkedPlayer>();
+    for (const p of players) {
+      if (p.player_user_id > 0) map.set(p.player_user_id, p);
+    }
+    return map;
+  }, [players]);
+
+  const loadPlayersForParent = useCallback(
+    async (parentIdStr: string) => {
+      setCreateParentId(parentIdStr);
+      const pid = Number(parentIdStr);
+      if (!pid) {
+        setParentLinkedPlayers([]);
+        setSelectedPlayerIds([]);
+        return;
+      }
+
+      setLoadingParentPlayers(true);
+      const res = await fetchParentPlayers(pid);
+      setLoadingParentPlayers(false);
+
+      const merged = new Map<number, LinkedPlayer>();
+      const apiChildren = res.ok ? res.data : [];
+      for (const child of apiChildren) {
+        if (child.player_user_id <= 0) continue;
+        const rosterMatch = rosterById.get(child.player_user_id);
+        merged.set(child.player_user_id, {
+          ...child,
+          full_name:
+            child.full_name ||
+            rosterMatch?.full_name ||
+            [child.first_name, child.last_name].filter(Boolean).join(" ") ||
+            `Player #${child.player_user_id}`,
+          age_category: child.age_category || rosterMatch?.age_category || "",
+          position: child.position || rosterMatch?.position || "",
+          jersey_number: child.jersey_number ?? rosterMatch?.jersey_number ?? null,
+          is_scholar: Boolean(child.is_scholar || rosterMatch?.is_scholar),
+        });
+      }
+
+      // Also include any roster player already tagged with this parent_user_id
+      for (const p of players) {
+        if (p.parent_user_id === pid && p.player_user_id > 0 && !merged.has(p.player_user_id)) {
+          merged.set(p.player_user_id, p);
+        }
+      }
+
+      const list = Array.from(merged.values());
+      setParentLinkedPlayers(list);
+      // Auto-select first linked player so 1-child parents are ready in 1 click
+      setSelectedPlayerIds(list.length > 0 ? [list[0].player_user_id] : []);
+    },
+    [players, rosterById]
+  );
+
   function openCreateModal(preselectedFee?: SOAFeeItem) {
     const suggestions = getBillingPeriodSuggestions();
     setPeriodSuggestions(suggestions);
-    const firstId = players[0]?.player_user_id ? String(players[0].player_user_id) : "";
-    setCreatePlayerId(firstId);
+    setCreateParentId("");
+    setParentLinkedPlayers([]);
+    setSelectedPlayerIds([]);
+    setLoadingParentPlayers(false);
     setCreatePeriod(suggestions[0] || "");
     setCreateDueDate(getLocalTodayISO());
     setCreateNotes("");
@@ -251,6 +322,14 @@ export default function SOAManager({
       setCreateItems([{ key: `custom-${Date.now()}`, feeId: null, add: "", fee: "" }]);
     }
     setCreateOpen(true);
+  }
+
+  function toggleLinkedPlayerSelection(playerUserId: number) {
+    setSelectedPlayerIds((prev) =>
+      prev.includes(playerUserId)
+        ? prev.filter((id) => id !== playerUserId)
+        : [...prev, playerUserId]
+    );
   }
 
   function togglePresetFeeInDraft(cf: SOAFeeItem) {
@@ -284,9 +363,14 @@ export default function SOAManager({
     ]);
   }
 
-  const selectedCreatePlayer = useMemo(
-    () => players.find((p) => String(p.player_user_id) === createPlayerId) ?? null,
-    [players, createPlayerId]
+  const selectedCreateParent = useMemo(
+    () => parents.find((p) => String(p.user_id) === createParentId) ?? null,
+    [parents, createParentId]
+  );
+
+  const selectedCreatePlayers = useMemo(
+    () => parentLinkedPlayers.filter((p) => selectedPlayerIds.includes(p.player_user_id)),
+    [parentLinkedPlayers, selectedPlayerIds]
   );
 
   const createTotal = useMemo(
@@ -296,9 +380,12 @@ export default function SOAManager({
 
   async function handleCreateSOA(e: FormEvent) {
     e.preventDefault();
-    const pid = Number(createPlayerId);
-    if (!pid) {
-      setToast({ type: "error", message: "Please select a player." });
+    if (!createParentId) {
+      setToast({ type: "error", message: "Please select a parent first." });
+      return;
+    }
+    if (selectedPlayerIds.length === 0) {
+      setToast({ type: "error", message: "Please select at least one linked player." });
       return;
     }
     if (!createPeriod.trim() || !createDueDate.trim()) {
@@ -318,23 +405,41 @@ export default function SOAManager({
     }
 
     setCreating(true);
-    const res = await createSOA({
-      player_id: pid,
-      billing_period: createPeriod.trim(),
-      due_date: createDueDate.trim(),
-      notes: createNotes.trim(),
-      items: validItems,
-    });
+    let createdCount = 0;
+    let lastError = "";
+    for (const pid of selectedPlayerIds) {
+      const res = await createSOA({
+        player_id: pid,
+        billing_period: createPeriod.trim(),
+        due_date: createDueDate.trim(),
+        notes: createNotes.trim(),
+        items: validItems,
+      });
+      if (res.ok) {
+        createdCount += 1;
+      } else {
+        lastError = res.message || "Failed to create SOA.";
+      }
+    }
     setCreating(false);
 
-    if (res.ok) {
+    if (createdCount > 0) {
       setCreateOpen(false);
       setActiveTab("statements");
-      setToast({ type: "success", message: "Statement of Account created." });
+      const firstPlayerName = selectedCreatePlayers[0]?.full_name || "player";
+      setToast({
+        type: "success",
+        message:
+          createdCount === 1
+            ? `Statement of Account issued for ${firstPlayerName}.`
+            : `Issued ${createdCount} Statements of Account${
+                selectedCreateParent ? ` under ${selectedCreateParent.full_name}` : ""
+              }.`,
+      });
       await loadAll();
       if (onDataChanged) onDataChanged();
     } else {
-      setToast({ type: "error", message: res.message || "Failed to create SOA." });
+      setToast({ type: "error", message: lastError || "Failed to create SOA." });
     }
   }
 
@@ -1460,7 +1565,8 @@ export default function SOAManager({
                 <div>
                   <h3 className="text-base font-bold text-white">Create Statement of Account</h3>
                   <p className="text-xs text-blue-200/75">
-                    Pick a player, choose applicable fees, and issue the statement.
+                    Select a parent to view their linked players, choose applicable fees, and issue
+                    the statement.
                   </p>
                 </div>
               </div>
@@ -1474,40 +1580,146 @@ export default function SOAManager({
             </div>
 
             <form onSubmit={handleCreateSOA} className="space-y-4">
-              {/* Step 1: Select Player */}
-              <div className="rounded-xl border border-blue-400/20 bg-[#040f30]/60 p-3.5">
-                <div className="mb-2 flex items-center gap-2">
+              {/* Step 1: Select Parent -> Linked Players */}
+              <div className="space-y-3 rounded-xl border border-blue-400/20 bg-[#040f30]/60 p-3.5">
+                <div className="flex items-center gap-2">
                   <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/25 text-[10px] font-extrabold text-sky-200">
                     1
                   </span>
-                  <label className="text-xs font-bold text-white">Select Player</label>
+                  <label className="text-xs font-bold text-white">
+                    Parent Name &amp; Linked Players
+                  </label>
                 </div>
-                <CustomSelect
-                  ariaLabel="Select player"
-                  leadingIcon={<UsersIcon className="h-4 w-4" />}
-                  searchable
-                  searchPlaceholder="Search player name, age group, or scholar..."
-                  value={createPlayerId}
-                  onChange={setCreatePlayerId}
-                  options={players.map((p) => ({
-                    value: String(p.player_user_id),
-                    label: `${p.full_name}${p.is_scholar ? " ★ Scholar" : ""}`,
-                    sublabel: p.age_category || undefined,
-                    keywords: [
-                      p.full_name,
-                      p.age_category,
-                      p.is_scholar ? "scholar full scholar" : "regular",
-                    ]
-                      .filter(Boolean)
-                      .join(" "),
-                  }))}
-                  className="w-full"
-                />
-                {selectedCreatePlayer?.is_scholar && (
-                  <p className="mt-2 rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200">
-                    ★ Full Scholar — skip training fees if waived, and only include applicable
-                    charges.
-                  </p>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-blue-200">
+                    Parent Name
+                  </label>
+                  <CustomSelect
+                    ariaLabel="Select parent"
+                    leadingIcon={<UserIcon className="h-4 w-4" />}
+                    placeholder={
+                      parents.length > 0 ? "Select a parent..." : "No parent accounts found"
+                    }
+                    searchable
+                    searchPlaceholder="Search parent name, email, or phone..."
+                    emptyMessage="No matching parent found"
+                    value={createParentId}
+                    onChange={(val) => void loadPlayersForParent(val)}
+                    options={parents.map((p) => ({
+                      value: String(p.user_id),
+                      label: p.full_name,
+                      sublabel: p.email || p.phone_number || p.username || undefined,
+                      keywords: [p.full_name, p.email, p.phone_number, p.username]
+                        .filter(Boolean)
+                        .join(" "),
+                    }))}
+                    className="w-full"
+                  />
+                </div>
+
+                {/* Linked Players under the selected Parent */}
+                {createParentId && (
+                  <div className="space-y-2 border-t border-blue-400/15 pt-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-200">
+                        <UsersIcon className="h-3.5 w-3.5 text-sky-400" />
+                        Linked Players
+                        {!loadingParentPlayers && (
+                          <span className="rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[10px] text-sky-200">
+                            {parentLinkedPlayers.length}
+                          </span>
+                        )}
+                      </span>
+                      {parentLinkedPlayers.length > 1 && !loadingParentPlayers && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedPlayerIds(
+                              selectedPlayerIds.length === parentLinkedPlayers.length
+                                ? [parentLinkedPlayers[0].player_user_id]
+                                : parentLinkedPlayers.map((c) => c.player_user_id)
+                            )
+                          }
+                          className="text-[11px] font-bold text-sky-300 transition hover:text-white"
+                        >
+                          {selectedPlayerIds.length === parentLinkedPlayers.length
+                            ? "Select 1 Only"
+                            : `Select All (${parentLinkedPlayers.length})`}
+                        </button>
+                      )}
+                    </div>
+
+                    {loadingParentPlayers ? (
+                      <div className="rounded-xl border border-blue-400/20 bg-[#06184a]/60 px-3 py-3 text-center text-xs text-sky-200">
+                        Loading linked players for {selectedCreateParent?.full_name || "parent"}...
+                      </div>
+                    ) : parentLinkedPlayers.length === 0 ? (
+                      <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200">
+                        No players are linked to{" "}
+                        <strong>{selectedCreateParent?.full_name || "this parent"}</strong> yet.
+                        Link a player in the <strong>Players</strong> tab first.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {parentLinkedPlayers.map((child) => {
+                          const checked = selectedPlayerIds.includes(child.player_user_id);
+                          return (
+                            <button
+                              key={`linked-child-${child.player_user_id}`}
+                              type="button"
+                              onClick={() => toggleLinkedPlayerSelection(child.player_user_id)}
+                              className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                                checked
+                                  ? "border-sky-400 bg-sky-500/20 text-white shadow-[0_0_16px_rgba(56,189,248,0.25)]"
+                                  : "border-blue-400/20 bg-[#06184a]/70 text-blue-100 hover:border-sky-400/45"
+                              }`}
+                            >
+                              <div className="flex min-w-0 items-start gap-2.5">
+                                <span
+                                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                    checked
+                                      ? "border-sky-300 bg-sky-500 text-white"
+                                      : "border-blue-400/45 bg-[#040f30]"
+                                  }`}
+                                >
+                                  {checked && <CheckIcon className="h-3 w-3" />}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="truncate text-xs font-bold text-white">
+                                      {child.full_name}
+                                    </span>
+                                    {child.is_scholar && (
+                                      <span className="rounded-full border border-amber-400/55 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                                        ★ Scholar
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="mt-0.5 text-[10.5px] text-blue-200/75">
+                                    {[
+                                      child.age_category || "ALAB FC",
+                                      child.jersey_number !== null ? `#${child.jersey_number}` : "",
+                                      child.relationship || "",
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" • ")}
+                                  </p>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {selectedCreatePlayers.some((p) => p.is_scholar) && (
+                      <p className="rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200">
+                        ★ Includes Full Scholar player — skip training fees if waived, and only
+                        include applicable charges.
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1682,8 +1894,19 @@ export default function SOAManager({
                 </div>
 
                 {/* Live Total Bar */}
-                <div className="flex items-center justify-between rounded-xl border border-sky-400/35 bg-sky-500/15 px-3.5 py-2.5">
-                  <span className="text-xs font-bold text-sky-200">Total Amount Due</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3.5 py-2.5">
+                  <div>
+                    <span className="text-xs font-bold text-sky-200">
+                      {selectedPlayerIds.length > 1
+                        ? `Total per SOA (${selectedPlayerIds.length} players)`
+                        : "Total Amount Due"}
+                    </span>
+                    {selectedPlayerIds.length > 1 && (
+                      <p className="text-[10.5px] text-blue-200/80">
+                        Combined total: {formatPeso(createTotal * selectedPlayerIds.length)}
+                      </p>
+                    )}
+                  </div>
                   <span className="font-mono text-base font-extrabold text-white">
                     {formatPeso(createTotal)}
                   </span>
@@ -1713,10 +1936,14 @@ export default function SOAManager({
                 </button>
                 <button
                   type="submit"
-                  disabled={creating}
+                  disabled={creating || selectedPlayerIds.length === 0}
                   className="rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-5 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.5)] disabled:opacity-50"
                 >
-                  {creating ? "Creating..." : "Issue SOA"}
+                  {creating
+                    ? "Issuing..."
+                    : selectedPlayerIds.length > 1
+                    ? `Issue ${selectedPlayerIds.length} SOAs`
+                    : "Issue SOA"}
                 </button>
               </div>
             </form>
