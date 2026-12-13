@@ -50,7 +50,7 @@ import PlayerAttendanceDetail, { type PlayerAttendanceSummaryItem } from "./Play
 
 type PlayersTab = "roster" | "my-children" | "parent-links";
 type LinkStatusFilter = "all" | "linked" | "unlinked";
-type ScholarFilter = "all" | "scholar" | "regular";
+type ScholarFilter = "all" | "scholar" | "guest" | "regular";
 
 interface PlayerParentLinkInfo {
   link_id: number | null;
@@ -314,7 +314,11 @@ export default function PlayersManager({
     }
 
     if (feesRes && feesRes.ok) {
-      setBundleFees(feesRes.data.filter((f) => f.billing_type === "bundle"));
+      setBundleFees(
+        feesRes.data.filter(
+          (f) => f.billing_type === "bundle" || f.billing_type === "per_session"
+        )
+      );
     }
 
     // Hydrate Quick Stats from Attendance History (fallback to Daily Attendance)
@@ -571,41 +575,48 @@ export default function PlayersManager({
     }
   }
 
-  async function handleToggleScholar(player: LinkedPlayer) {
+  async function handleChangePlayerType(
+    player: LinkedPlayer,
+    nextType: "regular" | "scholar" | "guest"
+  ) {
     if (!isAdmin || togglingScholarId !== null) return;
-    const nextScholar = !player.is_scholar;
+    const nextScholar = nextType === "scholar";
+    const nextGuest = nextType === "guest";
     const playerName = getPlayerDisplayName(player);
     setTogglingScholarId(player.player_user_id);
-    const res = await updatePlayer(player.player_user_id, { is_scholar: nextScholar });
+    const res = await updatePlayer(player.player_user_id, {
+      is_scholar: nextScholar,
+      is_guest: nextGuest,
+      player_type: nextType,
+    });
     setTogglingScholarId(null);
 
     if (res.ok) {
-      setRoster((prev) =>
-        prev.map((p) =>
-          p.player_user_id === player.player_user_id ? { ...p, is_scholar: nextScholar } : p
-        )
-      );
-      setMyChildren((prev) =>
-        prev.map((p) =>
-          p.player_user_id === player.player_user_id ? { ...p, is_scholar: nextScholar } : p
-        )
-      );
-      setParentChildren((prev) =>
-        prev.map((p) =>
-          p.player_user_id === player.player_user_id ? { ...p, is_scholar: nextScholar } : p
-        )
-      );
+      const patch = (p: LinkedPlayer) =>
+        p.player_user_id === player.player_user_id
+          ? {
+              ...p,
+              is_scholar: nextScholar,
+              is_guest: nextGuest,
+              player_type: nextScholar ? "Full Scholar" : nextGuest ? "Guest" : "Regular",
+            }
+          : p;
+      setRoster((prev) => prev.map(patch));
+      setMyChildren((prev) => prev.map(patch));
+      setParentChildren((prev) => prev.map(patch));
       setToast({
         type: "success",
         message: nextScholar
           ? `${playerName} is now tagged as Full Scholar.`
+          : nextGuest
+          ? `${playerName} is now tagged as Guest Player (billed per session / guest fee).`
           : `${playerName} is now tagged as Regular Player.`,
       });
       if (onDataChanged) onDataChanged();
     } else {
       setToast({
         type: "error",
-        message: res.message || "Failed to update player scholar status.",
+        message: res.message || "Failed to update player classification.",
       });
     }
   }
@@ -693,11 +704,13 @@ export default function PlayersManager({
 
     const divisionsUsed = new Set(baseList.map((p) => p.age_category).filter(Boolean)).size;
     const scholarCount = baseList.filter((p) => p.is_scholar).length;
-    const regularCount = Math.max(0, totalPlayers - scholarCount);
+    const guestCount = baseList.filter((p) => !p.is_scholar && Boolean(p.is_guest)).length;
+    const regularCount = Math.max(0, totalPlayers - scholarCount - guestCount);
 
     return {
       totalPlayers,
       scholarCount,
+      guestCount,
       regularCount,
       linkedParentsCount,
       linkedPlayersCount,
@@ -754,14 +767,15 @@ export default function PlayersManager({
       if (statusFilter === "linked" && !isLinked) return false;
       if (statusFilter === "unlinked" && isLinked) return false;
       if (scholarFilter === "scholar" && !p.is_scholar) return false;
-      if (scholarFilter === "regular" && p.is_scholar) return false;
+      if (scholarFilter === "guest" && (p.is_scholar || !p.is_guest)) return false;
+      if (scholarFilter === "regular" && (p.is_scholar || Boolean(p.is_guest))) return false;
 
       if (!q) return true;
       const full = getPlayerDisplayName(p).toLowerCase();
       const tableName = getTablePlayerName(p).toLowerCase();
       const code = formatAlabCode(p.player_user_id).toLowerCase();
       const parentNames = links.map((l) => l.parent_name.toLowerCase()).join(" ");
-      const typeLabel = p.is_scholar ? "full scholar" : "regular player";
+      const typeLabel = p.is_scholar ? "full scholar" : p.is_guest ? "guest player" : "regular player";
       return (
         full.includes(q) ||
         tableName.includes(q) ||
@@ -1004,7 +1018,11 @@ export default function PlayersManager({
           icon={<ShieldIcon className="h-6 w-6" />}
           value={String(kpi.scholarCount)}
           label="Full Scholars"
-          meta={`${kpi.regularCount} regular`}
+          meta={
+            kpi.guestCount > 0
+              ? `${kpi.regularCount} regular • ${kpi.guestCount} guest`
+              : `${kpi.regularCount} regular`
+          }
           metaClass="text-amber-300"
         />
         <PlayerKpiCard
@@ -1087,8 +1105,9 @@ export default function PlayersManager({
             className="w-full sm:w-auto sm:min-w-[135px]"
             options={[
               { value: "all", label: "All Types" },
-              { value: "scholar", label: "★ Full Scholars" },
               { value: "regular", label: "Regular Players" },
+              { value: "guest", label: "Guest Players" },
+              { value: "scholar", label: "★ Full Scholars" },
             ]}
           />
 
@@ -1503,30 +1522,45 @@ export default function PlayersManager({
 
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-blue-100/90">
                         {isAdmin ? (
-                          <button
-                            type="button"
+                          <CustomSelect
+                            ariaLabel={`Player type for ${displayName}`}
+                            size="xs"
+                            pill
                             disabled={togglingScholarId === player.player_user_id}
-                            onClick={() => void handleToggleScholar(player)}
-                            title={
+                            value={
                               player.is_scholar
-                                ? "Click to switch to Regular Player"
-                                : "Click to tag as Full Scholar"
+                                ? "scholar"
+                                : player.is_guest
+                                ? "guest"
+                                : "regular"
                             }
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold transition disabled:opacity-50 ${
+                            onChange={(val) =>
+                              void handleChangePlayerType(
+                                player,
+                                val as "regular" | "scholar" | "guest"
+                              )
+                            }
+                            menuMinWidth={150}
+                            className={`!py-0.5 !px-2 !text-[10px] ${
                               player.is_scholar
-                                ? "border-amber-400/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"
-                                : "border-blue-400/30 bg-blue-500/10 text-blue-200/85 hover:border-amber-400/45 hover:text-amber-200"
+                                ? "!border-amber-400/60 !bg-amber-500/20 !text-amber-200"
+                                : player.is_guest
+                                ? "!border-fuchsia-400/60 !bg-fuchsia-500/20 !text-fuchsia-200"
+                                : "!border-blue-400/30 !bg-blue-500/10 !text-blue-200/85"
                             }`}
-                          >
-                            {togglingScholarId === player.player_user_id
-                              ? "Saving..."
-                              : player.is_scholar
-                              ? "★ Full Scholar"
-                              : "Regular"}
-                          </button>
+                            options={[
+                              { value: "regular", label: "Regular" },
+                              { value: "guest", label: "Guest" },
+                              { value: "scholar", label: "★ Full Scholar" },
+                            ]}
+                          />
                         ) : player.is_scholar ? (
                           <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-amber-500/20 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-200">
                             ★ Full Scholar
+                          </span>
+                        ) : player.is_guest ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-fuchsia-400/60 bg-fuchsia-500/20 px-2.5 py-0.5 text-[10.5px] font-bold text-fuchsia-200">
+                            Guest
                           </span>
                         ) : (
                           <span className="inline-flex items-center rounded-full border border-blue-400/30 bg-blue-500/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-blue-200/80">
@@ -1683,30 +1717,45 @@ export default function PlayersManager({
                                     {formatAlabCode(player.player_user_id)}
                                   </span>
                                   {isAdmin ? (
-                                    <button
-                                      type="button"
+                                    <CustomSelect
+                                      ariaLabel={`Player type for ${displayName}`}
+                                      size="xs"
+                                      pill
                                       disabled={togglingScholarId === player.player_user_id}
-                                      onClick={() => void handleToggleScholar(player)}
-                                      title={
+                                      value={
                                         player.is_scholar
-                                          ? "Click to change to Regular Player"
-                                          : "Click to tag as Full Scholar"
+                                          ? "scholar"
+                                          : player.is_guest
+                                          ? "guest"
+                                          : "regular"
                                       }
-                                      className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold leading-none transition disabled:opacity-50 ${
+                                      onChange={(val) =>
+                                        void handleChangePlayerType(
+                                          player,
+                                          val as "regular" | "scholar" | "guest"
+                                        )
+                                      }
+                                      menuMinWidth={145}
+                                      className={`!py-0.5 !px-2 !text-[9.5px] ${
                                         player.is_scholar
-                                          ? "border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.22)] hover:bg-amber-500/30"
-                                          : "border-blue-400/30 bg-blue-500/10 text-blue-200/80 hover:border-amber-400/50 hover:bg-amber-500/15 hover:text-amber-200"
+                                          ? "!border-amber-400/60 !bg-amber-500/20 !text-amber-200"
+                                          : player.is_guest
+                                          ? "!border-fuchsia-400/60 !bg-fuchsia-500/20 !text-fuchsia-200"
+                                          : "!border-blue-400/30 !bg-blue-500/10 !text-blue-200/85"
                                       }`}
-                                    >
-                                      {togglingScholarId === player.player_user_id
-                                        ? "Saving..."
-                                        : player.is_scholar
-                                        ? "★ Full Scholar"
-                                        : "Regular"}
-                                    </button>
+                                      options={[
+                                        { value: "regular", label: "Regular" },
+                                        { value: "guest", label: "Guest" },
+                                        { value: "scholar", label: "★ Full Scholar" },
+                                      ]}
+                                    />
                                   ) : player.is_scholar ? (
                                     <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold leading-none text-amber-200">
                                       ★ Full Scholar
+                                    </span>
+                                  ) : player.is_guest ? (
+                                    <span className="inline-flex items-center gap-0.5 rounded-full border border-fuchsia-400/60 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9.5px] font-bold leading-none text-fuchsia-200">
+                                      Guest
                                     </span>
                                   ) : (
                                     <span className="inline-flex items-center rounded-full border border-blue-400/30 bg-blue-500/10 px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-blue-200/75">
@@ -1724,8 +1773,8 @@ export default function PlayersManager({
                                         const nextId = val ? Number(val) : null;
                                         void handleChangeTrainingPlan(player, nextId);
                                       }}
-                                      menuMinWidth={210}
-                                      className={`max-w-[138px] !py-0.5 !px-2 !text-[9.5px] ${
+                                      menuMinWidth={220}
+                                      className={`max-w-[145px] !py-0.5 !px-2 !text-[9.5px] ${
                                         player.training_fee_id
                                           ? "!border-emerald-400/55 !bg-emerald-500/20 !text-emerald-200"
                                           : "!border-sky-400/35 !bg-[#06184a] !text-sky-200/90"
@@ -1734,16 +1783,23 @@ export default function PlayersManager({
                                         { value: "", label: "Per Session" },
                                         ...bundleFees.map((b) => ({
                                           value: String(b.fee_id),
-                                          label: `Bundle: ${b.name}`,
-                                          sublabel: b.sessions
-                                            ? `${b.sessions} sessions • ₱${b.fee.toLocaleString("en-PH")}`
-                                            : `Fixed ₱${b.fee.toLocaleString("en-PH")}`,
+                                          label:
+                                            b.billing_type === "bundle"
+                                              ? `Bundle: ${b.name}`
+                                              : `Rate: ${b.name}`,
+                                          sublabel:
+                                            b.billing_type === "bundle"
+                                              ? b.sessions
+                                                ? `${b.sessions} sessions • ₱${b.fee.toLocaleString("en-PH")}`
+                                                : `Fixed ₱${b.fee.toLocaleString("en-PH")}`
+                                              : `₱${b.fee.toLocaleString("en-PH")} / session`,
                                         })),
                                       ]}
                                     />
                                   ) : !player.is_scholar && player.training_fee_id && player.training_fee_name ? (
                                     <span className="inline-flex items-center rounded-full border border-emerald-400/45 bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-bold leading-none text-emerald-200">
-                                      Bundle: {player.training_fee_name}
+                                      {player.training_fee_type === "per_session" ? "Rate: " : "Bundle: "}
+                                      {player.training_fee_name}
                                     </span>
                                   ) : null}
                                 </div>

@@ -494,6 +494,7 @@ export default function AttendanceManager({
         last_name: p.last_name,
         jersey_number: p.jersey_number,
         is_scholar: Boolean(p.is_scholar),
+        is_guest: Boolean(p.is_guest) && !Boolean(p.is_scholar),
         age_category: p.age_category,
         position: p.position,
         status: p.status,
@@ -511,6 +512,7 @@ export default function AttendanceManager({
       last_name: p.last_name,
       jersey_number: p.jersey_number,
       is_scholar: Boolean(p.is_scholar),
+      is_guest: Boolean(p.is_guest) && !Boolean(p.is_scholar),
       age_category: p.age_category,
       position: p.position,
       status: p.today_status,
@@ -1398,6 +1400,11 @@ export default function AttendanceManager({
                                       ★ Scholar
                                     </span>
                                   )}
+                                  {!row.is_scholar && row.is_guest && (
+                                    <span className="inline-flex shrink-0 items-center rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-fuchsia-200">
+                                      Guest
+                                    </span>
+                                  )}
                                 </div>
                                 <p className="mt-0.5 text-[11px] text-blue-200/70">
                                   {[row.age_category || "ALAB", row.position || "Player"]
@@ -1541,6 +1548,11 @@ export default function AttendanceManager({
                                   {row.is_scholar && (
                                     <span className="inline-flex shrink-0 items-center rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
                                       ★ Scholar
+                                    </span>
+                                  )}
+                                  {!row.is_scholar && row.is_guest && (
+                                    <span className="inline-flex shrink-0 items-center rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-fuchsia-200">
+                                      Guest
                                     </span>
                                   )}
                                 </div>

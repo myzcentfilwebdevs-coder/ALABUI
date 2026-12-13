@@ -60,6 +60,7 @@ export default function AutoGenerateSOAModal({
   const [perSessionFeeId, setPerSessionFeeId] = useState<string>("");
   const [customPerSessionRate, setCustomPerSessionRate] = useState<string>("");
   const [ageFilter, setAgeFilter] = useState<string>("all");
+  const [playerTypeFilter, setPlayerTypeFilter] = useState<"all" | "regular" | "guest" | "scholar">("all");
   const [search, setSearch] = useState<string>("");
   const [skipZeroNonScholar, setSkipZeroNonScholar] = useState<boolean>(false);
   const [savePlanChanges, setSavePlanChanges] = useState<boolean>(true);
@@ -127,6 +128,7 @@ export default function AutoGenerateSOAModal({
       setMonth(m);
       setNotes("");
       setAgeFilter("all");
+      setPlayerTypeFilter("all");
       setSearch("");
       setPerSessionFeeId("");
       setCustomPerSessionRate("");
@@ -206,20 +208,24 @@ export default function AutoGenerateSOAModal({
           };
         }
       }
-      const amt = Math.round(row.attended_sessions * effectivePerSessionRate * 100) / 100;
+      const explicitPS = feeId ? perSessionFees.find((x) => x.fee_id === feeId) : undefined;
+      const usedRate = explicitPS ? explicitPS.fee : effectivePerSessionRate;
+      const amt = Math.round(row.attended_sessions * usedRate * 100) / 100;
       return {
         mode: "per_session" as const,
-        feeId: Number(perSessionFeeId) || null,
+        feeId: explicitPS ? explicitPS.fee_id : Number(perSessionFeeId) || null,
         amount: amt,
         baseAmount: amt,
         bundleSessions: null as number | null,
         excessSessions: 0,
         excessFee: 0,
         excessItem: null as { add: string; fee: number } | null,
-        label: `${row.attended_sessions} × ${formatPeso(effectivePerSessionRate)}`,
+        label: explicitPS
+          ? `${explicitPS.name}: ${row.attended_sessions} × ${formatPeso(usedRate)}`
+          : `${row.attended_sessions} × ${formatPeso(usedRate)}`,
       };
     },
-    [overrides, bundles, effectivePerSessionRate, perSessionFeeId, chargeExcessOverBundle]
+    [overrides, bundles, perSessionFees, effectivePerSessionRate, perSessionFeeId, chargeExcessOverBundle]
   );
 
   const ageOptions = useMemo(() => {
@@ -234,6 +240,9 @@ export default function AutoGenerateSOAModal({
     const q = search.trim().toLowerCase();
     return (preview?.rows ?? []).filter((r) => {
       if (ageFilter !== "all" && r.age_category !== ageFilter) return false;
+      if (playerTypeFilter === "scholar" && !r.is_scholar) return false;
+      if (playerTypeFilter === "guest" && (!r.is_guest || r.is_scholar)) return false;
+      if (playerTypeFilter === "regular" && (r.is_scholar || r.is_guest)) return false;
       if (skipZeroNonScholar) {
         const calc = computeRowDisplay(r);
         if (calc.mode !== "scholar" && calc.amount <= 0) return false;
@@ -242,10 +251,11 @@ export default function AutoGenerateSOAModal({
       return (
         r.player_name.toLowerCase().includes(q) ||
         r.parent_name.toLowerCase().includes(q) ||
-        r.age_category.toLowerCase().includes(q)
+        r.age_category.toLowerCase().includes(q) ||
+        r.player_type.toLowerCase().includes(q)
       );
     });
-  }, [preview?.rows, ageFilter, search, skipZeroNonScholar, computeRowDisplay]);
+  }, [preview?.rows, ageFilter, playerTypeFilter, search, skipZeroNonScholar, computeRowDisplay]);
 
   const selectedSummary = useMemo(() => {
     let count = 0;
@@ -300,10 +310,20 @@ export default function AutoGenerateSOAModal({
         ...prev,
         [playerId]: {
           mode: "per_session",
-          feeId: Number(perSessionFeeId) || null,
+          feeId: null,
           changed: true,
         },
       }));
+      return;
+    }
+    if (value.startsWith("persess:")) {
+      const fid = Number(value.slice("persess:".length));
+      if (fid > 0) {
+        setOverrides((prev) => ({
+          ...prev,
+          [playerId]: { mode: "per_session", feeId: fid, changed: true },
+        }));
+      }
       return;
     }
     if (value.startsWith("bundle:")) {
@@ -529,6 +549,21 @@ export default function AutoGenerateSOAModal({
                     label: a === "all" ? "All Ages" : a,
                   }))}
                 />
+                <CustomSelect
+                  ariaLabel="Filter by player type"
+                  size="sm"
+                  value={playerTypeFilter}
+                  onChange={(v) =>
+                    setPlayerTypeFilter(v as "all" | "regular" | "guest" | "scholar")
+                  }
+                  className="min-w-[130px]"
+                  options={[
+                    { value: "all", label: "All Types" },
+                    { value: "regular", label: "Regular" },
+                    { value: "guest", label: "Guest" },
+                    { value: "scholar", label: "★ Scholar" },
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={() => void loadPreview(month, perSessionFeeId, customPerSessionRate)}
@@ -618,11 +653,17 @@ export default function AutoGenerateSOAModal({
                       {visibleRows.map((row) => {
                         const calc = computeRowDisplay(row);
                         const isChecked = !row.already_has_soa && selectedIds.has(row.player_id);
+                        const matchedPS =
+                          calc.mode === "per_session" && calc.feeId
+                            ? perSessionFees.find((f) => f.fee_id === calc.feeId)
+                            : undefined;
                         const selectVal =
                           calc.mode === "scholar"
                             ? "scholar"
                             : calc.mode === "bundle" && calc.feeId
                             ? `bundle:${calc.feeId}`
+                            : matchedPS
+                            ? `persess:${matchedPS.fee_id}`
                             : "per_session";
 
                         return (
@@ -656,6 +697,11 @@ export default function AutoGenerateSOAModal({
                                 {row.is_scholar && (
                                   <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
                                     ★ Scholar
+                                  </span>
+                                )}
+                                {!row.is_scholar && row.is_guest && (
+                                  <span className="rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-fuchsia-200">
+                                    Guest
                                   </span>
                                 )}
                               </div>
@@ -706,8 +752,13 @@ export default function AutoGenerateSOAModal({
                                     : []),
                                   {
                                     value: "per_session",
-                                    label: `Per Session (${row.attended_sessions} × ${formatPeso(effectivePerSessionRate)})`,
+                                    label: `Default Per Session (${row.attended_sessions} × ${formatPeso(effectivePerSessionRate)})`,
                                   },
+                                  ...perSessionFees.map((ps) => ({
+                                    value: `persess:${ps.fee_id}`,
+                                    label: `Per Session: ${ps.name}`,
+                                    sublabel: `${row.attended_sessions} × ${formatPeso(ps.fee)}`,
+                                  })),
                                   ...bundles.map((b) => ({
                                     value: `bundle:${b.fee_id}`,
                                     label: `Bundle: ${b.name}`,

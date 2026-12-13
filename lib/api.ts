@@ -1392,6 +1392,7 @@ export interface DailyAttendancePlayer {
   last_name: string;
   jersey_number: number | null;
   is_scholar?: boolean;
+  is_guest?: boolean;
   age_category: string;
   position: string;
   status: AttendanceStatus;
@@ -1472,6 +1473,8 @@ export interface CreatePlayerPayload {
   position: string;
   jersey_number: number;
   is_scholar?: boolean;
+  is_guest?: boolean;
+  player_type?: "regular" | "scholar" | "guest";
   training_fee_id?: number | null;
   parent_user_id?: number;
   parent_name?: string;
@@ -1488,6 +1491,8 @@ export interface UpdatePlayerPayload {
   position?: string;
   jersey_number?: number;
   is_scholar?: boolean;
+  is_guest?: boolean;
+  player_type?: "regular" | "scholar" | "guest";
   training_fee_id?: number | null;
   status?: string;
 }
@@ -1498,6 +1503,7 @@ export interface AllHistoryPlayer {
   last_name: string;
   jersey_number: number | null;
   is_scholar?: boolean;
+  is_guest?: boolean;
   age_category: string;
   position: string;
   attended_today: boolean;
@@ -1798,6 +1804,7 @@ export async function fetchDailyAttendance(params?: {
       last_name: String(p.last_name ?? ""),
       jersey_number: jersey !== null && !Number.isNaN(jersey) ? jersey : null,
       is_scholar: Boolean(p.is_scholar),
+      is_guest: Boolean(p.is_guest) && !Boolean(p.is_scholar),
       age_category: String(p.age_category ?? ""),
       position: String(p.position ?? ""),
       status,
@@ -2300,6 +2307,8 @@ export async function createPlayer(payload: CreatePlayerPayload) {
       position: payload.position.trim(),
       jersey_number: Number(payload.jersey_number),
       is_scholar: Boolean(payload.is_scholar),
+      is_guest: Boolean(payload.is_guest) && !Boolean(payload.is_scholar),
+      ...(payload.player_type ? { player_type: payload.player_type } : {}),
       ...(payload.training_fee_id !== undefined ? { training_fee_id: payload.training_fee_id } : {}),
       ...(payload.parent_user_id && payload.parent_user_id > 0
         ? { parent_user_id: payload.parent_user_id }
@@ -2325,6 +2334,8 @@ export async function updatePlayer(playerId: number, payload: UpdatePlayerPayloa
       ...(payload.position !== undefined ? { position: payload.position.trim() } : {}),
       ...(payload.jersey_number !== undefined ? { jersey_number: Number(payload.jersey_number) } : {}),
       ...(payload.is_scholar !== undefined ? { is_scholar: Boolean(payload.is_scholar) } : {}),
+      ...(payload.is_guest !== undefined ? { is_guest: Boolean(payload.is_guest) } : {}),
+      ...(payload.player_type !== undefined ? { player_type: payload.player_type } : {}),
       ...(payload.training_fee_id !== undefined ? { training_fee_id: payload.training_fee_id } : {}),
       ...(payload.status !== undefined ? { status: payload.status } : {}),
     },
@@ -2401,6 +2412,7 @@ export async function fetchAllAttendanceHistory(params?: {
       last_name: String(p.last_name ?? ""),
       jersey_number: jersey !== null && !Number.isNaN(jersey) ? jersey : null,
       is_scholar: Boolean(p.is_scholar),
+      is_guest: Boolean(p.is_guest) && !Boolean(p.is_scholar),
       age_category: String(p.age_category ?? ""),
       position: String(p.position ?? ""),
       attended_today:
@@ -2472,6 +2484,8 @@ export interface LinkedPlayer {
   position: string;
   jersey_number: number | null;
   is_scholar: boolean;
+  is_guest?: boolean;
+  player_type?: string;
   training_fee_id?: number | null;
   training_fee_name?: string;
   training_fee_type?: string;
@@ -2577,6 +2591,15 @@ function normalizeLinkedPlayer(raw: Record<string, unknown>): LinkedPlayer {
   const isScholar = Boolean(
     raw.is_scholar ?? nestedProfile.is_scholar ?? nestedPlayer.is_scholar ?? false
   );
+  const isGuest =
+    !isScholar &&
+    Boolean(raw.is_guest ?? nestedProfile.is_guest ?? nestedPlayer.is_guest ?? false);
+  const playerTypeStr = String(
+    raw.player_type ??
+      nestedProfile.player_type ??
+      nestedPlayer.player_type ??
+      (isScholar ? "Full Scholar" : isGuest ? "Guest" : "Regular")
+  );
   const rawTrainingFeeId =
     raw.training_fee_id ?? nestedProfile.training_fee_id ?? nestedPlayer.training_fee_id ?? null;
   const trainingFeeId =
@@ -2612,6 +2635,8 @@ function normalizeLinkedPlayer(raw: Record<string, unknown>): LinkedPlayer {
     position: String(raw.position ?? nestedProfile.position ?? nestedPlayer.position ?? ""),
     jersey_number: jersey !== null && !Number.isNaN(jersey) ? jersey : null,
     is_scholar: isScholar,
+    is_guest: isGuest,
+    player_type: playerTypeStr,
     training_fee_id: trainingFeeId,
     training_fee_name: String(raw.training_fee_name ?? ""),
     training_fee_type: String(raw.training_fee_type ?? (isScholar ? "scholar" : "per_session")),
@@ -2714,6 +2739,7 @@ export async function fetchAllPlayersRoster(): Promise<ApiResult<LinkedPlayer[]>
         position: p.position,
         jersey_number: p.jersey_number,
         is_scholar: Boolean(p.is_scholar),
+        is_guest: Boolean(p.is_guest) && !Boolean(p.is_scholar),
         status: "",
       })),
     };
@@ -3518,6 +3544,7 @@ export interface SOARecord {
   player_id: number;
   player_name: string;
   is_scholar: boolean;
+  is_guest?: boolean;
   player_type: string;
   jersey_number: number | null;
   age_category: string;
@@ -3684,6 +3711,7 @@ function normalizeSOARecord(raw: Record<string, unknown>): SOARecord {
       : null;
 
   const isScholar = Boolean(raw.is_scholar);
+  const isGuest = !isScholar && Boolean(raw.is_guest);
 
   return {
     soa_id: Number(raw.soa_id ?? raw.id ?? 0) || 0,
@@ -3691,7 +3719,10 @@ function normalizeSOARecord(raw: Record<string, unknown>): SOARecord {
     player_id: Number(raw.player_id ?? raw.player_user_id ?? 0) || 0,
     player_name: String(raw.player_name ?? ""),
     is_scholar: isScholar,
-    player_type: String(raw.player_type ?? (isScholar ? "Full Scholar" : "Regular")),
+    is_guest: isGuest,
+    player_type: String(
+      raw.player_type ?? (isScholar ? "Full Scholar" : isGuest ? "Guest" : "Regular")
+    ),
     jersey_number: jersey,
     age_category: String(raw.age_category ?? ""),
     parent_user_id:
@@ -4145,6 +4176,8 @@ export interface AutoSOAPreviewRow {
   age_category: string;
   jersey_number: number | null;
   is_scholar: boolean;
+  is_guest: boolean;
+  player_type: string;
   parent_user_id: number | null;
   parent_name: string;
   parent_email: string;
@@ -4254,6 +4287,10 @@ export async function fetchAutoGenerateSOAPreview(params?: {
             ? Number(r.jersey_number)
             : null,
         is_scholar: Boolean(r.is_scholar),
+        is_guest: Boolean(r.is_guest) && !Boolean(r.is_scholar),
+        player_type: String(
+          r.player_type ?? (r.is_scholar ? "Full Scholar" : r.is_guest ? "Guest" : "Regular")
+        ),
         parent_user_id:
           r.parent_user_id !== null && r.parent_user_id !== undefined
             ? Number(r.parent_user_id)

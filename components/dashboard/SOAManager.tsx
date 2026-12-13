@@ -161,7 +161,7 @@ export default function SOAManager({
   // Filters
   const [search, setSearch] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | "scholar" | "regular">("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | "scholar" | "guest" | "regular">("all");
 
   // Club Fees workspace state
   const [newFeeName, setNewFeeName] = useState<string>("");
@@ -1094,7 +1094,8 @@ export default function SOAManager({
         return false;
       }
       if (typeFilter === "scholar" && !s.is_scholar) return false;
-      if (typeFilter === "regular" && s.is_scholar) return false;
+      if (typeFilter === "guest" && (s.is_scholar || !s.is_guest)) return false;
+      if (typeFilter === "regular" && (s.is_scholar || Boolean(s.is_guest))) return false;
       if (!q) return true;
       return (
         s.player_name.toLowerCase().includes(q) ||
@@ -1517,13 +1518,14 @@ export default function SOAManager({
                   <CustomSelect
                     ariaLabel="Filter by player type"
                     value={typeFilter}
-                    onChange={(v) => setTypeFilter(v as "all" | "scholar" | "regular")}
+                    onChange={(v) => setTypeFilter(v as "all" | "scholar" | "guest" | "regular")}
                     size="sm"
                     className="w-full sm:w-[165px]"
                     options={[
                       { value: "all", label: "All Players" },
-                      { value: "scholar", label: "★ Full Scholars" },
                       { value: "regular", label: "Regular Players" },
+                      { value: "guest", label: "Guest Players" },
+                      { value: "scholar", label: "★ Full Scholars" },
                     ]}
                   />
                 )}
@@ -1714,6 +1716,11 @@ export default function SOAManager({
                                       ★ Scholar
                                     </span>
                                   )}
+                                  {!soa.is_scholar && soa.is_guest && (
+                                    <span className="rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-fuchsia-200">
+                                      Guest
+                                    </span>
+                                  )}
                                 </div>
                                 <p className="mt-0.5 font-mono text-[11px] text-sky-300/90">
                                   {soa.soa_number} • {soa.billing_period}
@@ -1871,6 +1878,11 @@ export default function SOAManager({
                                   {soa.is_scholar && (
                                     <span className="whitespace-nowrap rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
                                       ★ Scholar
+                                    </span>
+                                  )}
+                                  {!soa.is_scholar && soa.is_guest && (
+                                    <span className="whitespace-nowrap rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-fuchsia-200">
+                                      Guest
                                     </span>
                                   )}
                                 </div>
@@ -2848,6 +2860,11 @@ export default function SOAManager({
                     {selectedSOA.is_scholar && (
                       <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
                         ★ Full Scholar
+                      </span>
+                    )}
+                    {!selectedSOA.is_scholar && selectedSOA.is_guest && (
+                      <span className="rounded-full border border-fuchsia-400/50 bg-fuchsia-500/20 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200">
+                        Guest Player
                       </span>
                     )}
                   </div>

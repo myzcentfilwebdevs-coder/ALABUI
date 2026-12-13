@@ -69,8 +69,9 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
   const [position, setPosition] = useState<string>("Midfielder");
   const [jerseyNumber, setJerseyNumber] = useState<string>("");
   const [isScholar, setIsScholar] = useState<boolean>(false);
+  const [isGuest, setIsGuest] = useState<boolean>(false);
   const [trainingFeeId, setTrainingFeeId] = useState<string>("");
-  const [bundleOptions, setBundleOptions] = useState<SOAFeeItem[]>([]);
+  const [trainingFeeOptions, setTrainingFeeOptions] = useState<SOAFeeItem[]>([]);
 
   function handleBirthdateChange(nextDate: string) {
     setBirthdate(nextDate);
@@ -106,7 +107,11 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
         setParents(parentsRes.data);
       }
       if (!cancelled && feesRes.ok) {
-        setBundleOptions(feesRes.data.filter((f) => f.billing_type === "bundle"));
+        setTrainingFeeOptions(
+          feesRes.data.filter(
+            (f) => f.billing_type === "bundle" || f.billing_type === "per_session"
+          )
+        );
       }
     }
     void loadParentOptions();
@@ -188,6 +193,8 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
       position,
       jersey_number: jerseyNum,
       is_scholar: isScholar,
+      is_guest: !isScholar && isGuest,
+      player_type: isScholar ? "scholar" : isGuest ? "guest" : "regular",
       training_fee_id: !isScholar && Number(trainingFeeId) > 0 ? Number(trainingFeeId) : null,
       ...(chosenParent
         ? {
@@ -208,6 +215,7 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
       setAgeCategoryAuto(false);
       setJerseyNumber("");
       setIsScholar(false);
+      setIsGuest(false);
       setTrainingFeeId("");
       setSelectedParentId("");
       setRelationship("Father");
@@ -395,7 +403,7 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
             </div>
           </div>
 
-          {/* Player Type: Regular vs Full Scholar */}
+          {/* Player Type: Regular vs Full Scholar vs Guest */}
           <div className="space-y-2 rounded-xl border border-blue-400/20 bg-[#030c28]/80 p-3.5">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-bold text-blue-100">Player Classification</label>
@@ -403,39 +411,64 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
                 className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
                   isScholar
                     ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                    : isGuest
+                    ? "border-fuchsia-400/50 bg-fuchsia-500/20 text-fuchsia-200"
                     : "border-sky-400/35 bg-sky-500/15 text-sky-200"
                 }`}
               >
-                {isScholar ? "★ Full Scholar" : "Regular Player"}
+                {isScholar ? "★ Full Scholar" : isGuest ? "Guest Player" : "Regular Player"}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => setIsScholar(false)}
-                className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                  !isScholar
+                onClick={() => {
+                  setIsScholar(false);
+                  setIsGuest(false);
+                }}
+                className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                  !isScholar && !isGuest
                     ? "border-sky-400 bg-sky-500/20 text-white shadow-[0_0_14px_rgba(56,189,248,0.28)]"
                     : "border-blue-400/20 bg-[#040f30] text-blue-200/75 hover:border-blue-400/45 hover:text-white"
                 }`}
               >
-                Regular Player
+                Regular
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsScholar(false);
+                  setIsGuest(true);
+                }}
+                className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                  isGuest && !isScholar
+                    ? "border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-100 shadow-[0_0_14px_rgba(217,70,239,0.3)]"
+                    : "border-blue-400/20 bg-[#040f30] text-blue-200/75 hover:border-fuchsia-400/45 hover:text-fuchsia-200"
+                }`}
+              >
+                Guest
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setIsScholar(true);
+                  setIsGuest(false);
                   setTrainingFeeId("");
                 }}
-                className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
                   isScholar
                     ? "border-amber-400 bg-amber-500/20 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.35)]"
                     : "border-blue-400/20 bg-[#040f30] text-blue-200/75 hover:border-amber-400/45 hover:text-amber-200"
                 }`}
               >
-                ★ Full Scholar
+                ★ Scholar
               </button>
             </div>
+            {isGuest && !isScholar && (
+              <p className="text-[11px] text-fuchsia-200/85">
+                Guest players are billed per session or guest fee (not scholarship-exempt).
+              </p>
+            )}
 
             {!isScholar && (
               <div className="pt-1">
@@ -454,9 +487,12 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
                       value: "",
                       label: "Per Session (Default — Rate × Attended)",
                     },
-                    ...bundleOptions.map((b) => ({
-                      value: String(b.fee_id),
-                      label: `Bundle: ${b.name}${b.sessions ? ` (${b.sessions} sessions)` : ""} — ₱${b.fee.toLocaleString("en-PH")} Fixed`,
+                    ...trainingFeeOptions.map((f) => ({
+                      value: String(f.fee_id),
+                      label:
+                        f.billing_type === "bundle"
+                          ? `Bundle: ${f.name}${f.sessions ? ` (${f.sessions} sessions)` : ""} — ₱${f.fee.toLocaleString("en-PH")} Fixed`
+                          : `Per Session: ${f.name} — ₱${f.fee.toLocaleString("en-PH")} / session`,
                     })),
                   ]}
                 />
