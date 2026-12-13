@@ -30,6 +30,7 @@ import {
   BarChartIcon,
   BellIcon,
   CalendarIcon,
+  CameraIcon,
   CheckIcon,
   ChevronDownIcon,
   ClockIcon,
@@ -54,6 +55,7 @@ import VenueLocationLink from "@/components/ui/VenueLocationLink";
 import VenueMapPickerModal from "@/components/ui/VenueMapPickerModal";
 import { formatVenueLocation, parseVenueLocation } from "@/lib/venueLocation";
 import ConfirmModal from "./ConfirmModal";
+import ScanScheduleModal from "./ScanScheduleModal";
 
 const ALL_CATEGORIES = ["U-8", "U-10", "U-12", "U-14", "U-16", "U-18", "Senior"] as const;
 const TOURNAMENT_STATUSES = ["Upcoming", "Ongoing", "Completed", "Cancelled"] as const;
@@ -391,8 +393,9 @@ export default function TournamentsManager({
   const [tSaving, setTSaving] = useState<boolean>(false);
   const [tModalError, setTModalError] = useState<string | null>(null);
 
-  // Add Matches Modal
+  // Add Matches Modal & AI Schedule Photo Scanner
   const [addMatchesOpen, setAddMatchesOpen] = useState<boolean>(false);
+  const [scanScheduleOpen, setScanScheduleOpen] = useState<boolean>(false);
   const [draftMatches, setDraftMatches] = useState<DraftMatchRow[]>([]);
   const [savingMatches, setSavingMatches] = useState<boolean>(false);
   const [matchModalError, setMatchModalError] = useState<string | null>(null);
@@ -1550,7 +1553,7 @@ export default function TournamentsManager({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-blue-100/85">
+                    <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-semibold text-blue-100/85">
                       <span className="inline-flex items-center gap-1.5">
                         <span className="h-2 w-2 rounded-full bg-emerald-400" /> Upcoming
                       </span>
@@ -1560,6 +1563,16 @@ export default function TournamentsManager({
                       <span className="inline-flex items-center gap-1.5">
                         <span className="h-2 w-2 rounded-full bg-violet-400" /> Finished
                       </span>
+                      {canCreate && (
+                        <button
+                          type="button"
+                          onClick={() => setScanScheduleOpen(true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-100 shadow-[0_0_14px_rgba(16,185,129,0.25)] transition hover:bg-emerald-500/35 hover:text-white"
+                        >
+                          <CameraIcon className="h-3.5 w-3.5 text-emerald-300" />
+                          Scan Schedule Photo
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -1571,14 +1584,24 @@ export default function TournamentsManager({
                         Click &ldquo;+ Add Match&rdquo; to schedule games for each category.
                       </p>
                       {canCreate && (
-                        <button
-                          type="button"
-                          onClick={() => openAddMatchesModal()}
-                          className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2 text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.5)]"
-                        >
-                          <PlusIcon className="h-4 w-4" />
-                          Add Match
-                        </button>
+                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setScanScheduleOpen(true)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-4 py-2 text-xs font-bold text-emerald-100 shadow-[0_0_16px_rgba(16,185,129,0.3)] transition hover:bg-emerald-500/35"
+                          >
+                            <CameraIcon className="h-4 w-4 text-emerald-300" />
+                            Scan Schedule Photo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openAddMatchesModal()}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2 text-xs font-bold text-white shadow-[0_0_16px_rgba(56,189,248,0.5)]"
+                          >
+                            <PlusIcon className="h-4 w-4" />
+                            Add Match Manually
+                          </button>
+                        </div>
                       )}
                     </div>
                   ) : (
@@ -2310,6 +2333,17 @@ export default function TournamentsManager({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
+                  {canCreate && (
+                    <button
+                      type="button"
+                      onClick={() => setScanScheduleOpen(true)}
+                      className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/50 bg-gradient-to-r from-emerald-600/85 to-teal-500/85 px-3 py-2.5 text-xs font-bold text-white shadow-[0_0_16px_rgba(16,185,129,0.35)] transition hover:from-emerald-500 hover:to-teal-400"
+                    >
+                      <CameraIcon className="h-4 w-4" />
+                      Scan Schedule Photo (AI)
+                    </button>
+                  )}
+
                   {canCreate && (
                     <button
                       type="button"
@@ -3317,6 +3351,35 @@ export default function TournamentsManager({
           setTVenueCoords({ lat: res.lat, lng: res.lng });
         }}
       />
+
+      {/* ==================== AI SCHEDULE PHOTO SCANNER MODAL ==================== */}
+      {detail && (
+        <ScanScheduleModal
+          open={scanScheduleOpen}
+          tournamentId={detail.id}
+          tournamentTitle={detail.title}
+          tournamentStartDate={detail.start_date || todayISO}
+          availableCategories={
+            detailCategories.length > 0 ? detailCategories : [...ALL_CATEGORIES]
+          }
+          initialCategory={selectedCat !== "all" ? selectedCat : undefined}
+          onClose={() => setScanScheduleOpen(false)}
+          onSaved={(savedCount, savedCats) => {
+            setToast({
+              type: "success",
+              message: `Scanned & added ${savedCount} match${savedCount === 1 ? "" : "es"} to ${detail.title}!`,
+            });
+            setActiveTab("schedule");
+            void loadDetail(detail.id);
+            setExpandedCats((prev) => {
+              const next = new Set(prev);
+              for (const c of savedCats) next.add(c);
+              return next;
+            });
+            if (onDataChanged) onDataChanged();
+          }}
+        />
+      )}
 
       {/* ==================== DELETE CONFIRMATION MODAL ==================== */}
       <ConfirmModal
