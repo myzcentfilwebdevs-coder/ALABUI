@@ -1412,9 +1412,9 @@ export default function SOAManager({
 
       {/* ==================== TAB 1: PLAYER STATEMENTS ==================== */}
       {(!canManage || activeTab === "statements") && (
-        <div className="grid gap-5 xl:grid-cols-12">
-          {/* MAIN LEDGER COLUMN */}
-          <div className={`space-y-4 ${canManage ? "xl:col-span-9" : "xl:col-span-12"}`}>
+        <div className="space-y-4 sm:space-y-5">
+          {/* MAIN LEDGER (Full-Width so table never squeezes or splits U-14 / Actions) */}
+          <div className="min-w-0 space-y-4">
             {/* Status Filter Pills + Search */}
             <div className="dash-card space-y-3 rounded-2xl p-3.5 sm:p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1644,19 +1644,26 @@ export default function SOAManager({
                   <div className="divide-y divide-blue-400/15 md:hidden">
                     {canDelete && filteredSOAs.length > 0 && (
                       <div className="flex items-center justify-between gap-2 bg-blue-950/50 px-3.5 py-2.5">
-                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-blue-100">
-                          <input
-                            type="checkbox"
-                            checked={allVisibleSelected}
-                            onChange={toggleSelectAllVisible}
-                            className="h-4 w-4 rounded border-blue-400/40 bg-[#06184a] accent-sky-400"
-                          />
+                        <button
+                          type="button"
+                          onClick={toggleSelectAllVisible}
+                          className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-blue-100"
+                        >
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                              allVisibleSelected
+                                ? "border-sky-300 bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.55)]"
+                                : "border-blue-400/45 bg-[#040f30]"
+                            }`}
+                          >
+                            {allVisibleSelected && <CheckIcon className="h-3 w-3" />}
+                          </span>
                           <span>
                             {allVisibleSelected
                               ? `All ${filteredSOAs.length} selected`
                               : `Select all (${filteredSOAs.length})`}
                           </span>
-                        </label>
+                        </button>
                         {filteredSelectedSOAs.length > 0 && (
                           <button
                             type="button"
@@ -1682,13 +1689,20 @@ export default function SOAManager({
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex min-w-0 items-start gap-2.5">
                               {canDelete && (
-                                <input
-                                  type="checkbox"
-                                  checked={isRowChecked}
-                                  onChange={() => toggleSelectSOA(soa.soa_id)}
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={isRowChecked}
                                   aria-label={`Select ${soa.soa_number}`}
-                                  className="mt-1 h-4 w-4 shrink-0 rounded border-blue-400/40 bg-[#06184a] accent-sky-400"
-                                />
+                                  onClick={() => toggleSelectSOA(soa.soa_id)}
+                                  className={`mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                                    isRowChecked
+                                      ? "border-sky-300 bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.55)]"
+                                      : "border-blue-400/45 bg-[#040f30] hover:border-sky-400/80"
+                                  }`}
+                                >
+                                  {isRowChecked && <CheckIcon className="h-3 w-3" />}
+                                </button>
                               )}
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1774,30 +1788,39 @@ export default function SOAManager({
                     })}
                   </div>
 
-                  {/* Desktop Table (>= md) — Clean responsive layout that NEVER clips */}
+                  {/* Desktop Table (>= md) — Full-width layout that NEVER clips or breaks badges */}
                   <div className="sidebar-scroll hidden overflow-x-auto md:block">
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b border-blue-400/15 bg-blue-950/60 text-[11px] font-semibold uppercase tracking-wider text-blue-200/75">
                           {canDelete && (
                             <th className="w-10 py-3 pl-4 pr-1">
-                              <input
-                                type="checkbox"
-                                checked={allVisibleSelected}
-                                onChange={toggleSelectAllVisible}
+                              <button
+                                type="button"
+                                role="checkbox"
+                                aria-checked={allVisibleSelected}
                                 aria-label="Select all visible statements"
-                                className="h-4 w-4 cursor-pointer rounded border-blue-400/40 bg-[#06184a] accent-sky-400"
-                              />
+                                onClick={toggleSelectAllVisible}
+                                className={`flex h-4 w-4 cursor-pointer items-center justify-center rounded border transition ${
+                                  allVisibleSelected
+                                    ? "border-sky-300 bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.55)]"
+                                    : "border-blue-400/45 bg-[#040f30] hover:border-sky-400/80"
+                                }`}
+                              >
+                                {allVisibleSelected && <CheckIcon className="h-3 w-3" />}
+                              </button>
                             </th>
                           )}
-                          <th className={`py-3 pr-2 ${canDelete ? "pl-2" : "pl-4"}`}>
+                          <th className={`py-3 pr-3 ${canDelete ? "pl-2" : "pl-4"}`}>
                             Player &amp; SOA #
                           </th>
-                          <th className="px-2.5 py-3">Period &amp; Due</th>
-                          <th className="px-2.5 py-3 text-right">Total</th>
-                          <th className="px-2.5 py-3 text-right">Paid</th>
-                          <th className="px-2.5 py-3 text-right">Balance</th>
-                          <th className="py-3 pl-2.5 pr-4 text-right">Status &amp; Actions</th>
+                          <th className="px-3 py-3 whitespace-nowrap">Period &amp; Due</th>
+                          <th className="px-3 py-3 text-right whitespace-nowrap">Total</th>
+                          <th className="px-3 py-3 text-right whitespace-nowrap">Paid</th>
+                          <th className="px-3 py-3 text-right whitespace-nowrap">Balance</th>
+                          <th className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
+                            Status &amp; Actions
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-blue-400/10">
@@ -1819,51 +1842,66 @@ export default function SOAManager({
                                   className="py-3 pl-4 pr-1"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  <input
-                                    type="checkbox"
-                                    checked={isRowChecked}
-                                    onChange={() => toggleSelectSOA(soa.soa_id)}
+                                  <button
+                                    type="button"
+                                    role="checkbox"
+                                    aria-checked={isRowChecked}
                                     aria-label={`Select ${soa.soa_number}`}
-                                    className="h-4 w-4 cursor-pointer rounded border-blue-400/40 bg-[#06184a] accent-sky-400"
-                                  />
+                                    onClick={() => toggleSelectSOA(soa.soa_id)}
+                                    className={`flex h-4 w-4 cursor-pointer items-center justify-center rounded border transition ${
+                                      isRowChecked
+                                        ? "border-sky-300 bg-sky-500 text-white shadow-[0_0_10px_rgba(56,189,248,0.55)]"
+                                        : "border-blue-400/45 bg-[#040f30] hover:border-sky-400/80"
+                                    }`}
+                                  >
+                                    {isRowChecked && <CheckIcon className="h-3 w-3" />}
+                                  </button>
                                 </td>
                               )}
-                              <td className={`py-3 pr-2 ${canDelete ? "pl-2" : "pl-4"}`}>
+                              <td className={`py-3 pr-3 ${canDelete ? "pl-2" : "pl-4"}`}>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-[13px] font-bold text-white">
                                     {soa.player_name}
                                   </span>
+                                  {soa.age_category && (
+                                    <span className="whitespace-nowrap rounded-md border border-blue-400/25 bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                                      {soa.age_category}
+                                    </span>
+                                  )}
                                   {soa.is_scholar && (
-                                    <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                                    <span className="whitespace-nowrap rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
                                       ★ Scholar
                                     </span>
                                   )}
                                 </div>
-                                <p className="mt-0.5 text-[11px] text-blue-200/70">
-                                  <span className="font-mono font-semibold text-sky-300">
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-blue-200/70">
+                                  <span className="whitespace-nowrap font-mono font-semibold text-sky-300">
                                     {soa.soa_number}
                                   </span>
-                                  {soa.age_category ? ` • ${soa.age_category}` : ""}
-                                  {soa.parent_name ? ` • ${soa.parent_name}` : ""}
-                                </p>
+                                  {soa.parent_name && (
+                                    <span className="whitespace-nowrap">
+                                      • {soa.parent_name}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
-                              <td className="px-2.5 py-3 whitespace-nowrap">
+                              <td className="px-3 py-3 whitespace-nowrap">
                                 <p className="font-semibold text-blue-100">{soa.billing_period}</p>
                                 <p className="mt-0.5 text-[11px] text-blue-200/70">
                                   Due {formatDateLabel(soa.due_date)}
                                 </p>
                               </td>
-                              <td className="px-2.5 py-3 text-right font-semibold text-white whitespace-nowrap">
+                              <td className="px-3 py-3 text-right font-semibold text-white whitespace-nowrap">
                                 {formatPeso(soa.total_amount)}
                               </td>
-                              <td className="px-2.5 py-3 text-right font-semibold text-emerald-300 whitespace-nowrap">
+                              <td className="px-3 py-3 text-right font-semibold text-emerald-300 whitespace-nowrap">
                                 {formatPeso(soa.amount_paid)}
                               </td>
-                              <td className="px-2.5 py-3 text-right font-bold text-amber-300 whitespace-nowrap">
+                              <td className="px-3 py-3 text-right font-bold text-amber-300 whitespace-nowrap">
                                 {formatPeso(soa.balance)}
                               </td>
                               <td
-                                className="py-3 pl-2.5 pr-4 text-right whitespace-nowrap"
+                                className="py-3 pl-3 pr-4 text-right whitespace-nowrap"
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <div className="inline-flex items-center gap-2">
@@ -1924,11 +1962,11 @@ export default function SOAManager({
             </div>
           </div>
 
-          {/* RIGHT SIDEBAR (Admin/Manager only): Saved Club Fees + Collection Summary */}
+          {/* BOTTOM SUMMARY ROW (Admin/Manager only): Saved Club Fees + Collection Progress side-by-side */}
           {canManage && (
-            <div className="space-y-4 xl:col-span-3">
+            <div className="grid gap-4 lg:grid-cols-12">
               {/* Saved Club Fees Quick Panel */}
-              <div className="dash-card rounded-2xl p-4">
+              <div className="dash-card flex min-w-0 flex-col rounded-2xl p-4 lg:col-span-7">
                 <div className="mb-3 flex items-center justify-between gap-2 border-b border-blue-400/15 pb-2.5">
                   <div className="flex items-center gap-2">
                     <ClipboardCheckIcon className="h-4 w-4 text-emerald-400" />
@@ -1946,7 +1984,7 @@ export default function SOAManager({
                 </div>
 
                 {clubFees.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-blue-400/25 bg-[#040f30]/60 p-3 text-center">
+                  <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-blue-400/25 bg-[#040f30]/60 p-4 text-center">
                     <p className="text-xs text-blue-200/75">No saved club fees yet.</p>
                     <button
                       type="button"
@@ -1958,20 +1996,28 @@ export default function SOAManager({
                     </button>
                   </div>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="grid gap-2 sm:grid-cols-2">
                     {clubFees.slice(0, 6).map((cf) => (
                       <button
                         key={`side-cf-${cf.fee_id}`}
                         type="button"
                         onClick={() => openCreateModal(cf)}
                         title={`Create SOA with ${cf.name}`}
-                        className="group flex w-full items-center justify-between gap-2 rounded-xl border border-blue-400/20 bg-[#040f30]/80 px-3 py-2 text-left transition hover:border-emerald-400/50 hover:bg-emerald-500/10"
+                        className="group flex min-w-0 items-center justify-between gap-2 rounded-xl border border-blue-400/20 bg-[#040f30]/80 px-3 py-2.5 text-left transition hover:border-emerald-400/50 hover:bg-emerald-500/10"
                       >
                         <div className="min-w-0">
                           <p className="truncate text-xs font-bold text-white group-hover:text-emerald-200">
                             {cf.name}
                           </p>
-                          <p className="text-[10px] text-blue-200/65">Click to bill player</p>
+                          <p className="truncate text-[10px] text-blue-200/65">
+                            {cf.billing_type === "bundle"
+                              ? cf.sessions
+                                ? `Bundle • ${cf.sessions} sessions`
+                                : "Session Bundle"
+                              : cf.billing_type === "per_session"
+                              ? "Per-Session Rate"
+                              : "Click to bill player"}
+                          </p>
                         </div>
                         <span className="shrink-0 font-mono text-xs font-extrabold text-emerald-300">
                           {formatPeso(cf.fee)}
@@ -1982,7 +2028,7 @@ export default function SOAManager({
                       <button
                         type="button"
                         onClick={() => setActiveTab("fees")}
-                        className="w-full pt-1 text-center text-[11px] font-semibold text-sky-300 hover:text-white"
+                        className="pt-1 text-center text-[11px] font-semibold text-sky-300 hover:text-white sm:col-span-2"
                       >
                         +{clubFees.length - 6} more fee(s)
                       </button>
@@ -1992,37 +2038,39 @@ export default function SOAManager({
               </div>
 
               {/* Collection Progress Card */}
-              <div className="dash-card space-y-3 rounded-2xl p-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-white">
-                    Collection Progress
-                  </h3>
-                  <span className="text-xs font-extrabold text-emerald-300">
-                    {kpi.collectionRate}%
-                  </span>
+              <div className="dash-card flex min-w-0 flex-col justify-between space-y-3 rounded-2xl p-4 lg:col-span-5">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+                      Collection Progress
+                    </h3>
+                    <span className="text-xs font-extrabold text-emerald-300">
+                      {kpi.collectionRate}%
+                    </span>
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-blue-950/90 ring-1 ring-blue-400/25">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 shadow-[0_0_12px_rgba(16,185,129,0.7)] transition-all"
+                      style={{ width: `${kpi.collectionRate}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="h-2.5 overflow-hidden rounded-full bg-blue-950/90 ring-1 ring-blue-400/25">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 shadow-[0_0_12px_rgba(16,185,129,0.7)] transition-all"
-                    style={{ width: `${kpi.collectionRate}%` }}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-2.5 py-2">
+                <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] sm:grid-cols-4 lg:grid-cols-2">
+                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-3 py-2">
                     <p className="text-blue-200/70">Paid</p>
-                    <p className="font-extrabold text-emerald-300">{statusCounts.paid}</p>
+                    <p className="text-sm font-extrabold text-emerald-300">{statusCounts.paid}</p>
                   </div>
-                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-2.5 py-2">
+                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-3 py-2">
                     <p className="text-blue-200/70">Partial</p>
-                    <p className="font-extrabold text-sky-300">{statusCounts.partial}</p>
+                    <p className="text-sm font-extrabold text-sky-300">{statusCounts.partial}</p>
                   </div>
-                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-2.5 py-2">
+                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-3 py-2">
                     <p className="text-blue-200/70">Unpaid</p>
-                    <p className="font-extrabold text-amber-300">{statusCounts.unpaid}</p>
+                    <p className="text-sm font-extrabold text-amber-300">{statusCounts.unpaid}</p>
                   </div>
-                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-2.5 py-2">
+                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-3 py-2">
                     <p className="text-blue-200/70">Overdue</p>
-                    <p className="font-extrabold text-rose-300">{statusCounts.overdue}</p>
+                    <p className="text-sm font-extrabold text-rose-300">{statusCounts.overdue}</p>
                   </div>
                 </div>
               </div>
