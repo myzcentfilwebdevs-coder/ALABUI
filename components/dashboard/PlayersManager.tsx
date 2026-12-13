@@ -1566,14 +1566,13 @@ export default function PlayersManager({
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-blue-400/20 bg-[#051238]/75 text-[11px] font-bold uppercase tracking-wider text-blue-200/75">
-                      <th className="w-8 py-3 pl-4 pr-1.5">#</th>
-                      <th className="px-2.5 py-3">Player</th>
-                      <th className="px-2 py-3 whitespace-nowrap">Type</th>
+                      <th className="w-8 py-3 pl-3.5 pr-1">#</th>
+                      <th className="px-2 py-3">Player</th>
                       <th className="px-2 py-3 whitespace-nowrap">Team</th>
                       <th className="px-2 py-3 whitespace-nowrap">Position / #</th>
                       <th className="px-2 py-3 whitespace-nowrap">Status</th>
                       <th className="px-2 py-3">Parent</th>
-                      <th className="py-3 pl-1.5 pr-4 text-right whitespace-nowrap">Actions</th>
+                      <th className="py-3 pl-1.5 pr-3.5 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-blue-400/15">
@@ -1594,62 +1593,65 @@ export default function PlayersManager({
                           key={`${player.link_id ?? "p"}-${player.player_user_id}`}
                           className="transition hover:bg-blue-600/15"
                         >
-                          <td className="py-3 pl-4 pr-1.5 font-semibold text-blue-200/75">{rowNum}</td>
+                          <td className="py-3 pl-3.5 pr-1 font-semibold text-blue-200/75">{rowNum}</td>
 
-                          {/* PLAYER */}
-                          <td className="px-2.5 py-3">
-                            <button
-                              type="button"
-                              onClick={() => setDetailPlayer(player)}
-                              className="group flex min-w-0 items-center gap-2.5 text-left"
-                            >
-                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-400/45 bg-gradient-to-br from-blue-500/80 to-indigo-900 text-[11px] font-extrabold text-white shadow-[0_0_12px_rgba(56,189,248,0.35)]">
-                                {getInitials(fullName)}
-                              </span>
-                              <div className="min-w-0 max-w-[150px] leading-tight xl:max-w-[175px]">
-                                <p className="truncate text-[13px] font-bold text-white transition group-hover:text-sky-300">
-                                  {displayName}
-                                </p>
-                                <p className="mt-0.5 font-mono text-[10.5px] text-blue-200/65">
-                                  {formatAlabCode(player.player_user_id)}
-                                </p>
-                              </div>
-                            </button>
-                          </td>
-
-                          {/* TYPE (FULL SCHOLAR vs REGULAR) */}
-                          <td className="px-2 py-3 whitespace-nowrap">
-                            {isAdmin ? (
+                          {/* PLAYER + TYPE (FULL SCHOLAR vs REGULAR) */}
+                          <td className="px-2 py-3">
+                            <div className="flex min-w-0 items-center gap-2.5">
                               <button
                                 type="button"
-                                disabled={togglingScholarId === player.player_user_id}
-                                onClick={() => void handleToggleScholar(player)}
-                                title={
-                                  player.is_scholar
-                                    ? "Click to change to Regular Player"
-                                    : "Click to tag as Full Scholar"
-                                }
-                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold transition disabled:opacity-50 ${
-                                  player.is_scholar
-                                    ? "border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.22)] hover:bg-amber-500/30"
-                                    : "border-blue-400/30 bg-blue-500/10 text-blue-200/85 hover:border-amber-400/50 hover:bg-amber-500/15 hover:text-amber-200"
-                                }`}
+                                onClick={() => setDetailPlayer(player)}
+                                aria-label={`View ${fullName}`}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sky-400/45 bg-gradient-to-br from-blue-500/80 to-indigo-900 text-[11px] font-extrabold text-white shadow-[0_0_12px_rgba(56,189,248,0.35)] transition hover:border-sky-300"
                               >
-                                {togglingScholarId === player.player_user_id
-                                  ? "Saving..."
-                                  : player.is_scholar
-                                  ? "★ Full Scholar"
-                                  : "Regular"}
+                                {getInitials(fullName)}
                               </button>
-                            ) : player.is_scholar ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-amber-500/20 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.22)]">
-                                ★ Full Scholar
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center rounded-full border border-blue-400/30 bg-blue-500/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-blue-200/80">
-                                Regular
-                              </span>
-                            )}
+                              <div className="min-w-0 max-w-[165px] leading-tight xl:max-w-[195px]">
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailPlayer(player)}
+                                  className="block max-w-full truncate text-left text-[13px] font-bold text-white transition hover:text-sky-300"
+                                >
+                                  {displayName}
+                                </button>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono text-[10px] text-blue-200/65">
+                                    {formatAlabCode(player.player_user_id)}
+                                  </span>
+                                  {isAdmin ? (
+                                    <button
+                                      type="button"
+                                      disabled={togglingScholarId === player.player_user_id}
+                                      onClick={() => void handleToggleScholar(player)}
+                                      title={
+                                        player.is_scholar
+                                          ? "Click to change to Regular Player"
+                                          : "Click to tag as Full Scholar"
+                                      }
+                                      className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold leading-none transition disabled:opacity-50 ${
+                                        player.is_scholar
+                                          ? "border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.22)] hover:bg-amber-500/30"
+                                          : "border-blue-400/30 bg-blue-500/10 text-blue-200/80 hover:border-amber-400/50 hover:bg-amber-500/15 hover:text-amber-200"
+                                      }`}
+                                    >
+                                      {togglingScholarId === player.player_user_id
+                                        ? "Saving..."
+                                        : player.is_scholar
+                                        ? "★ Full Scholar"
+                                        : "Regular"}
+                                    </button>
+                                  ) : player.is_scholar ? (
+                                    <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/60 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold leading-none text-amber-200">
+                                      ★ Full Scholar
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center rounded-full border border-blue-400/30 bg-blue-500/10 px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-blue-200/75">
+                                      Regular
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
                           </td>
 
                           {/* TEAM */}
@@ -1665,25 +1667,30 @@ export default function PlayersManager({
                           </td>
 
                           {/* POSITION / AGE / JERSEY */}
-                          <td className="px-2 py-3 text-blue-100/90">
-                            <div className="flex flex-wrap items-center gap-1">
-                              {player.age !== null && (
-                                <span className="font-bold text-white whitespace-nowrap">{player.age} yrs</span>
-                              )}
-                              {player.position && (
-                                <span className="font-medium text-blue-100">{player.position}</span>
-                              )}
-                              {player.jersey_number !== null && (
-                                <span className="rounded bg-blue-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-200">
-                                  #{player.jersey_number}
-                                </span>
-                              )}
-                              {player.age === null &&
-                                !player.position &&
-                                player.jersey_number === null && (
-                                  <span className="text-blue-300/50">—</span>
+                          <td className="px-2 py-3 text-blue-100/90 whitespace-nowrap">
+                            {player.age !== null || player.position || player.jersey_number !== null ? (
+                              <div className="leading-tight">
+                                <div className="flex items-center gap-1.5">
+                                  {player.position ? (
+                                    <span className="font-semibold text-white">{player.position}</span>
+                                  ) : player.age !== null ? (
+                                    <span className="font-bold text-white">{player.age} yrs</span>
+                                  ) : null}
+                                  {player.jersey_number !== null && (
+                                    <span className="rounded bg-blue-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-200">
+                                      #{player.jersey_number}
+                                    </span>
+                                  )}
+                                </div>
+                                {player.position && player.age !== null && (
+                                  <p className="mt-0.5 text-[10.5px] text-blue-200/75">
+                                    {player.age} yrs old
+                                  </p>
                                 )}
-                            </div>
+                              </div>
+                            ) : (
+                              <span className="text-blue-300/50">—</span>
+                            )}
                           </td>
 
                           {/* STATUS */}
@@ -1714,7 +1721,7 @@ export default function PlayersManager({
                                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-blue-400/35 bg-blue-900/80 text-[10px] font-bold text-sky-200">
                                         {getInitials(link.parent_name)}
                                       </span>
-                                      <div className="min-w-0 max-w-[115px] leading-tight xl:max-w-[140px]">
+                                      <div className="min-w-0 max-w-[100px] leading-tight xl:max-w-[125px]">
                                         <p className="truncate text-xs font-semibold text-white">
                                           {link.parent_name}
                                         </p>
@@ -1760,7 +1767,7 @@ export default function PlayersManager({
                           </td>
 
                           {/* ACTIONS */}
-                          <td className="py-3 pl-1.5 pr-4 whitespace-nowrap">
+                          <td className="py-3 pl-1.5 pr-3.5 whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"
