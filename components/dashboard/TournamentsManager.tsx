@@ -55,6 +55,7 @@ import VenueLocationLink from "@/components/ui/VenueLocationLink";
 import VenueMapPickerModal from "@/components/ui/VenueMapPickerModal";
 import { formatVenueLocation, parseVenueLocation } from "@/lib/venueLocation";
 import ConfirmModal from "./ConfirmModal";
+import InlineScheduleScanner, { type ScannedDraftMatch } from "./InlineScheduleScanner";
 import ScanScheduleModal from "./ScanScheduleModal";
 
 const ALL_CATEGORIES = ["U-8", "U-10", "U-12", "U-14", "U-16", "U-18", "Senior"] as const;
@@ -395,6 +396,7 @@ export default function TournamentsManager({
 
   // Add Matches Modal & AI Schedule Photo Scanner
   const [addMatchesOpen, setAddMatchesOpen] = useState<boolean>(false);
+  const [addMatchDefaultCat, setAddMatchDefaultCat] = useState<string>("U-8");
   const [scanScheduleOpen, setScanScheduleOpen] = useState<boolean>(false);
   const [draftMatches, setDraftMatches] = useState<DraftMatchRow[]>([]);
   const [savingMatches, setSavingMatches] = useState<boolean>(false);
@@ -746,9 +748,69 @@ export default function TournamentsManager({
         ? selectedCat
         : detail.age_categories[0] || "U-8";
     const existingCount = detail.matches.filter((m) => m.age_category === cat).length;
+    setAddMatchDefaultCat(cat);
     setDraftMatches([makeBlankMatchRow(cat, detail.start_date || todayISO, existingCount)]);
     setMatchModalError(null);
     setAddMatchesOpen(true);
+  }
+
+  async function handleInlineScannedMatches(
+    scanned: ScannedDraftMatch[],
+    autoSaveNow: boolean
+  ) {
+    if (!detail || scanned.length === 0) return;
+    setMatchModalError(null);
+
+    if (autoSaveNow) {
+      const payload: CreateMatchPayload[] = scanned.map((m, idx) => ({
+        age_category: m.age_category || addMatchDefaultCat,
+        game_label: m.game_label || `Game ${idx + 1}`,
+        home_team: m.home_team || "ALAB FC",
+        opponent: m.opponent,
+        match_date: m.match_date || detail.start_date || todayISO,
+        match_time: m.match_time || "08:00",
+        pitch: m.pitch,
+        remarks: m.remarks,
+      }));
+      setSavingMatches(true);
+      const res = await addTournamentMatches(detail.id, payload);
+      setSavingMatches(false);
+      if (res.ok) {
+        setAddMatchesOpen(false);
+        setToast({
+          type: "success",
+          message: `Auto-scheduled ${payload.length} match${payload.length === 1 ? "" : "es"} from your photo!`,
+        });
+        await loadDetail(detail.id);
+        setExpandedCats((prev) => {
+          const next = new Set(prev);
+          for (const p of payload) next.add(p.age_category);
+          return next;
+        });
+        if (onDataChanged) onDataChanged();
+      } else {
+        setMatchModalError(res.message || "Scanned matches could not be auto-saved.");
+      }
+      return;
+    }
+
+    const mappedRows: DraftMatchRow[] = scanned.map((m, idx) => ({
+      key: `inline-scan-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      age_category: m.age_category || addMatchDefaultCat,
+      game_label: m.game_label || `Game ${idx + 1}`,
+      home_team: m.home_team || "ALAB FC",
+      opponent: m.opponent,
+      match_date: m.match_date || detail.start_date || todayISO,
+      match_time: m.match_time || "08:00",
+      pitch: m.pitch,
+      remarks: m.remarks,
+    }));
+
+    setDraftMatches((prev) => {
+      const hasOnlyBlankRow =
+        prev.length === 1 && !prev[0].opponent.trim() && !prev[0].pitch.trim();
+      return hasOnlyBlankRow ? mappedRows : [...prev, ...mappedRows];
+    });
   }
 
   async function handleSaveNewMatches(e: FormEvent) {
@@ -1773,6 +1835,18 @@ export default function TournamentsManager({
                                       </div>
                                     );
                                   })
+                                )}
+                                {matches.length > 0 && canCreate && (
+                                  <div className="flex justify-end bg-[#040f30]/50 px-4 py-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => openAddMatchesModal(cat)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
+                                    >
+                                      <PlusIcon className="h-3 w-3" />
+                                      Add / Scan {cat} Match
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                             )}
@@ -2890,9 +2964,11 @@ export default function TournamentsManager({
               <div className="flex items-center gap-3">
                 <TeamCrest name="ALAB FC" />
                 <div>
-                  <h3 className="text-base font-bold text-white">Add Match — {detail.title}</h3>
+                  <h3 className="text-base font-bold text-white">
+                    Add {addMatchDefaultCat} Match — {detail.title}
+                  </h3>
                   <p className="text-xs text-blue-200/75">
-                    ALAB FC crest automatically links to each saved game.
+                    Upload/take a photo of the schedule to auto-set, or fill in matches manually below.
                   </p>
                 </div>
               </div>
@@ -2919,6 +2995,27 @@ export default function TournamentsManager({
                   {matchModalError}
                 </div>
               )}
+
+              {/* Inline Schedule Photo Auto-Scanner */}
+              <InlineScheduleScanner
+                key={`inline-scanner-${detail.id}-${addMatchDefaultCat}`}
+                tournamentTitle={detail.title}
+                defaultCategory={addMatchDefaultCat}
+                defaultDate={detail.start_date || todayISO}
+                availableCategories={
+                  detailCategories.length > 0 ? detailCategories : [...ALL_CATEGORIES]
+                }
+                disabled={savingMatches}
+                onMatchesExtracted={handleInlineScannedMatches}
+              />
+
+              <div className="flex items-center gap-2 pt-1">
+                <div className="h-px flex-1 bg-blue-400/20" />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-200/65">
+                  Or Enter / Edit Matches Manually
+                </span>
+                <div className="h-px flex-1 bg-blue-400/20" />
+              </div>
 
               {draftMatches.map((row, idx) => (
                 <MatchRowEditor
