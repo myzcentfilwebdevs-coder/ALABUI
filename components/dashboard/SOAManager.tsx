@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Image from "next/image";
+import crest from "@/app/logo/logoALAB.png";
 import stadiumBg from "@/app/logo/backgoundimage.png";
 import {
   addFeeToSOA,
@@ -23,15 +24,21 @@ import {
   type SOARecord,
 } from "@/lib/api";
 import {
+  BellIcon,
   CalendarIcon,
   CheckIcon,
+  ClipboardCheckIcon,
+  ClockIcon,
   CloseIcon,
+  EditIcon,
   EyeIcon,
+  MailIcon,
   PlusIcon,
   ReceiptIcon,
   RefreshIcon,
   SearchIcon,
   TrashIcon,
+  UsersIcon,
 } from "@/components/icons";
 import CustomSelect from "@/components/ui/CustomSelect";
 import CustomDatePicker from "@/components/ui/CustomDatePicker";
@@ -47,8 +54,11 @@ interface SOAManagerProps {
   onDataChanged?: () => void;
 }
 
+type SOATab = "statements" | "fees";
+
 interface DraftSOAItem {
   key: string;
+  feeId?: number | null;
   add: string;
   fee: string;
 }
@@ -88,8 +98,14 @@ function formatDateTime(raw: string): string {
   });
 }
 
-function getDefaultBillingPeriod(): string {
-  return new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
+function getBillingPeriodSuggestions(): string[] {
+  const now = new Date();
+  const thisMonth = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+  return [thisMonth, nextMonth];
 }
 
 function statusPillClass(status: string): string {
@@ -111,6 +127,7 @@ export default function SOAManager({
 }: SOAManagerProps) {
   const isParent = roleId === 7;
 
+  const [activeTab, setActiveTab] = useState<SOATab>("statements");
   const [soaData, setSoaData] = useState<SOAListResponse | null>(null);
   const [clubFees, setClubFees] = useState<SOAFeeItem[]>([]);
   const [players, setPlayers] = useState<LinkedPlayer[]>([]);
@@ -123,35 +140,37 @@ export default function SOAManager({
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "scholar" | "regular">("all");
 
-  // Manage Fees modal ("Mga Babayaran" — Add + Fee)
-  const [feesModalOpen, setFeesModalOpen] = useState<boolean>(false);
+  // Club Fees workspace state
   const [newFeeName, setNewFeeName] = useState<string>("");
   const [newFeeAmount, setNewFeeAmount] = useState<string>("");
   const [editingFeeId, setEditingFeeId] = useState<number | null>(null);
   const [savingFee, setSavingFee] = useState<boolean>(false);
-  const [deletingFeeId, setDeletingFeeId] = useState<number | null>(null);
+  const [deletingFee, setDeletingFee] = useState<SOAFeeItem | null>(null);
+  const [deletingFeeBusy, setDeletingFeeBusy] = useState<boolean>(false);
 
-  // Create SOA modal
+  // Create SOA modal state
   const [createOpen, setCreateOpen] = useState<boolean>(false);
   const [createPlayerId, setCreatePlayerId] = useState<string>("");
-  const [createPeriod, setCreatePeriod] = useState<string>(getDefaultBillingPeriod());
-  const [createDueDate, setCreateDueDate] = useState<string>(getLocalTodayISO());
+  const [createPeriod, setCreatePeriod] = useState<string>("");
+  const [periodSuggestions, setPeriodSuggestions] = useState<string[]>([]);
+  const [createDueDate, setCreateDueDate] = useState<string>("");
   const [createNotes, setCreateNotes] = useState<string>("");
   const [createItems, setCreateItems] = useState<DraftSOAItem[]>([]);
   const [creating, setCreating] = useState<boolean>(false);
 
-  // Detail & Payment modal
+  // Statement Detail & Payment modal state
   const [selectedSOA, setSelectedSOA] = useState<SOARecord | null>(null);
   const [payAmount, setPayAmount] = useState<string>("");
   const [payMethod, setPayMethod] = useState<string>("GCash");
   const [payRef, setPayRef] = useState<string>("");
   const [paySubmitting, setPaySubmitting] = useState<boolean>(false);
   const [verifyingId, setVerifyingId] = useState<number | null>(null);
+  const [addChargeOpen, setAddChargeOpen] = useState<boolean>(false);
   const [extraItemName, setExtraItemName] = useState<string>("");
   const [extraItemFee, setExtraItemFee] = useState<string>("");
   const [addingExtraItem, setAddingExtraItem] = useState<boolean>(false);
 
-  // Delete confirm & Overdue reminders
+  // Delete SOA confirm & Overdue reminders
   const [deletingSOA, setDeletingSOA] = useState<SOARecord | null>(null);
   const [deletingBusy, setDeletingBusy] = useState<boolean>(false);
   const [sendingReminders, setSendingReminders] = useState<boolean>(false);
@@ -167,7 +186,7 @@ export default function SOAManager({
     setError(null);
     const [soasRes, feesRes, playersRes] = await Promise.all([
       fetchSOAs(),
-      fetchSOAFees(),
+      canManage ? fetchSOAFees() : Promise.resolve({ ok: true, data: [] as SOAFeeItem[] }),
       isAdmin || canManage ? fetchAllPlayersRoster() : Promise.resolve(null),
     ]);
     setLoading(false);
@@ -201,33 +220,66 @@ export default function SOAManager({
     return () => clearTimeout(t);
   }, [loadAll]);
 
-  function openCreateModal() {
+  function openCreateModal(preselectedFee?: SOAFeeItem) {
+    const suggestions = getBillingPeriodSuggestions();
+    setPeriodSuggestions(suggestions);
     const firstId = players[0]?.player_user_id ? String(players[0].player_user_id) : "";
     setCreatePlayerId(firstId);
-    setCreatePeriod(getDefaultBillingPeriod());
+    setCreatePeriod(suggestions[0] || "");
     setCreateDueDate(getLocalTodayISO());
     setCreateNotes("");
-    setCreateItems(
-      clubFees.length > 0
-        ? [
-            {
-              key: `init-${Date.now()}`,
-              add: clubFees[0].name,
-              fee: String(clubFees[0].fee),
-            },
-          ]
-        : [{ key: `init-${Date.now()}`, add: "", fee: "" }]
-    );
+
+    if (preselectedFee) {
+      setCreateItems([
+        {
+          key: `fee-${preselectedFee.fee_id}-${Date.now()}`,
+          feeId: preselectedFee.fee_id,
+          add: preselectedFee.name,
+          fee: String(preselectedFee.fee),
+        },
+      ]);
+    } else if (clubFees.length > 0) {
+      setCreateItems([
+        {
+          key: `fee-${clubFees[0].fee_id}-${Date.now()}`,
+          feeId: clubFees[0].fee_id,
+          add: clubFees[0].name,
+          fee: String(clubFees[0].fee),
+        },
+      ]);
+    } else {
+      setCreateItems([{ key: `custom-${Date.now()}`, feeId: null, add: "", fee: "" }]);
+    }
     setCreateOpen(true);
   }
 
-  function addDraftItem(addName: string, feeAmount: number) {
+  function togglePresetFeeInDraft(cf: SOAFeeItem) {
+    setCreateItems((prev) => {
+      const exists = prev.some((it) => it.feeId === cf.fee_id);
+      if (exists) {
+        return prev.filter((it) => it.feeId !== cf.fee_id);
+      }
+      const cleaned = prev.filter((it) => it.add.trim() !== "" || Number(it.fee) > 0);
+      return [
+        ...cleaned,
+        {
+          key: `fee-${cf.fee_id}-${Date.now()}`,
+          feeId: cf.fee_id,
+          add: cf.name,
+          fee: String(cf.fee),
+        },
+      ];
+    });
+  }
+
+  function addCustomDraftRow() {
     setCreateItems((prev) => [
       ...prev,
       {
-        key: `item-${Date.now()}-${Math.random()}`,
-        add: addName,
-        fee: String(feeAmount),
+        key: `custom-${Date.now()}-${Math.random()}`,
+        feeId: null,
+        add: "",
+        fee: "",
       },
     ]);
   }
@@ -261,7 +313,7 @@ export default function SOAManager({
       .filter((it) => it.description !== "");
 
     if (validItems.length === 0) {
-      setToast({ type: "error", message: "Add at least one fee item." });
+      setToast({ type: "error", message: "Select or enter at least one fee item." });
       return;
     }
 
@@ -277,6 +329,7 @@ export default function SOAManager({
 
     if (res.ok) {
       setCreateOpen(false);
+      setActiveTab("statements");
       setToast({ type: "success", message: "Statement of Account created." });
       await loadAll();
       if (onDataChanged) onDataChanged();
@@ -293,7 +346,7 @@ export default function SOAManager({
       setToast({ type: "error", message: "Please enter the fee name." });
       return;
     }
-    if (Number.isNaN(numFee) || numFee < 0) {
+    if (newFeeAmount.trim() === "" || Number.isNaN(numFee) || numFee < 0) {
       setToast({ type: "error", message: "Please enter a valid fee amount." });
       return;
     }
@@ -305,14 +358,15 @@ export default function SOAManager({
     setSavingFee(false);
 
     if (res.ok) {
+      const wasEditing = Boolean(editingFeeId);
       setNewFeeName("");
       setNewFeeAmount("");
       setEditingFeeId(null);
       setToast({
         type: "success",
-        message: editingFeeId
+        message: wasEditing
           ? `Updated "${cleanName}".`
-          : `Added "${cleanName}" (${formatPeso(numFee)}).`,
+          : `Saved "${cleanName}" (${formatPeso(numFee)}).`,
       });
       const latest = await fetchSOAFees();
       if (latest.ok) setClubFees(latest.data);
@@ -321,18 +375,21 @@ export default function SOAManager({
     }
   }
 
-  async function handleDeleteClubFee(feeItem: SOAFeeItem) {
-    setDeletingFeeId(feeItem.fee_id);
-    const res = await deleteSOAFee(feeItem.fee_id);
-    setDeletingFeeId(null);
+  async function confirmDeleteClubFee() {
+    if (!deletingFee) return;
+    setDeletingFeeBusy(true);
+    const res = await deleteSOAFee(deletingFee.fee_id);
+    setDeletingFeeBusy(false);
     if (res.ok) {
-      setClubFees((prev) => prev.filter((f) => f.fee_id !== feeItem.fee_id));
-      if (editingFeeId === feeItem.fee_id) {
+      const removed = deletingFee;
+      setDeletingFee(null);
+      setClubFees((prev) => prev.filter((f) => f.fee_id !== removed.fee_id));
+      if (editingFeeId === removed.fee_id) {
         setEditingFeeId(null);
         setNewFeeName("");
         setNewFeeAmount("");
       }
-      setToast({ type: "success", message: `Deleted "${feeItem.name}".` });
+      setToast({ type: "success", message: `Deleted "${removed.name}".` });
     } else {
       setToast({ type: "error", message: res.message || "Failed to delete fee." });
     }
@@ -343,7 +400,7 @@ export default function SOAManager({
     if (!selectedSOA) return;
     const cleanName = extraItemName.trim();
     const numFee = Number(extraItemFee);
-    if (!cleanName || Number.isNaN(numFee) || numFee < 0) {
+    if (!cleanName || extraItemFee.trim() === "" || Number.isNaN(numFee) || numFee < 0) {
       setToast({ type: "error", message: "Enter a valid fee name and amount." });
       return;
     }
@@ -353,6 +410,7 @@ export default function SOAManager({
     if (res.ok) {
       setExtraItemName("");
       setExtraItemFee("");
+      setAddChargeOpen(false);
       setToast({
         type: "success",
         message: `Added "${cleanName}" (${formatPeso(numFee)}) to ${selectedSOA.soa_number}.`,
@@ -373,6 +431,7 @@ export default function SOAManager({
     setPayAmount(soa.balance > 0 ? String(soa.balance) : "");
     setPayMethod("GCash");
     setPayRef("");
+    setAddChargeOpen(false);
     setExtraItemName("");
     setExtraItemFee("");
   }
@@ -468,9 +527,23 @@ export default function SOAManager({
     }
   }
 
+  const allSOAs = useMemo(() => soaData?.soas ?? [], [soaData?.soas]);
+
+  const statusCounts = useMemo(() => {
+    const counts = { all: allSOAs.length, unpaid: 0, partial: 0, overdue: 0, paid: 0 };
+    for (const s of allSOAs) {
+      const st = s.status.toLowerCase();
+      if (st === "paid") counts.paid += 1;
+      else if (st === "partial") counts.partial += 1;
+      else if (st === "overdue") counts.overdue += 1;
+      else counts.unpaid += 1;
+    }
+    return counts;
+  }, [allSOAs]);
+
   const filteredSOAs = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (soaData?.soas ?? []).filter((s) => {
+    return allSOAs.filter((s) => {
       if (statusFilter !== "all" && s.status.toLowerCase() !== statusFilter.toLowerCase()) {
         return false;
       }
@@ -486,22 +559,34 @@ export default function SOAManager({
         s.player_type.toLowerCase().includes(q)
       );
     });
-  }, [soaData?.soas, statusFilter, typeFilter, search]);
+  }, [allSOAs, statusFilter, typeFilter, search]);
 
   const kpi = useMemo(() => {
-    const list = soaData?.soas ?? [];
     const totalBilled = soaData?.summary.total_billed ?? 0;
     const totalPaid = soaData?.summary.total_paid ?? 0;
     const totalBalance = soaData?.summary.total_balance ?? 0;
-    const pendingCount = list.filter((s) => s.status.toLowerCase() !== "paid").length;
-    const overdueCount = list.filter((s) => s.status.toLowerCase() === "overdue").length;
-    return { totalBilled, totalPaid, totalBalance, pendingCount, overdueCount };
-  }, [soaData]);
+    const pendingCount = allSOAs.filter((s) => s.status.toLowerCase() !== "paid").length;
+    const overdueCount = allSOAs.filter((s) => s.status.toLowerCase() === "overdue").length;
+    const unverifiedPayments = allSOAs.reduce(
+      (sum, s) => sum + s.payments.filter((p) => !p.is_verified).length,
+      0
+    );
+    const collectionRate = totalBilled > 0 ? Math.min(100, Math.round((totalPaid / totalBilled) * 100)) : 0;
+    return {
+      totalBilled,
+      totalPaid,
+      totalBalance,
+      pendingCount,
+      overdueCount,
+      unverifiedPayments,
+      collectionRate,
+    };
+  }, [soaData, allSOAs]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* ==================== HERO BANNER ==================== */}
-      <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] p-5 shadow-[0_16px_44px_-14px_rgba(37,99,235,0.55)]">
+      <div className="relative overflow-hidden rounded-2xl border border-sky-400/35 bg-[#06184c] p-4 shadow-[0_16px_44px_-14px_rgba(37,99,235,0.55)] sm:p-5">
         <Image
           src={stadiumBg}
           alt=""
@@ -514,50 +599,39 @@ export default function SOAManager({
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-sky-300/60 to-transparent" />
 
         <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-blue-700 text-white shadow-[0_0_24px_rgba(56,189,248,0.6)]">
+          <div className="flex items-center gap-3.5 sm:gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 via-blue-500 to-blue-700 text-white shadow-[0_0_24px_rgba(56,189,248,0.6)] sm:h-12 sm:w-12">
               <ReceiptIcon className="h-6 w-6" />
             </span>
             <div>
-              <h2 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-                Statement of Account (SOA)
+              <h2 className="text-lg font-extrabold tracking-tight text-white sm:text-2xl">
+                SOA &amp; Billing
               </h2>
               <p className="text-xs text-blue-100/80 sm:text-sm">
                 {isParent
-                  ? "View your children's billing statements and submit payment references."
-                  : "Add club payables, issue player statements, and track payments."}
+                  ? "Review your children's billing statements and submit payment references."
+                  : "Set your club fees, bill players in seconds, and verify incoming payments."}
               </p>
             </div>
           </div>
 
           {canManage && (
             <div className="flex flex-wrap items-center gap-2">
+              {kpi.overdueCount > 0 && (
+                <button
+                  type="button"
+                  disabled={sendingReminders}
+                  onClick={() => void handleSendOverdueReminders()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 px-3.5 py-2.5 text-xs font-bold text-amber-100 transition hover:bg-amber-500/35 disabled:opacity-50"
+                >
+                  <MailIcon className="h-4 w-4 text-amber-300" />
+                  {sendingReminders ? "Sending..." : `Email Overdue (${kpi.overdueCount})`}
+                </button>
+              )}
               <button
                 type="button"
-                disabled={sendingReminders}
-                onClick={() => void handleSendOverdueReminders()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-3.5 py-2.5 text-xs font-bold text-amber-100 transition hover:bg-amber-500/35 disabled:opacity-50"
-              >
-                <CalendarIcon className="h-4 w-4 text-amber-300" />
-                {sendingReminders ? "Sending..." : "Email Overdue"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingFeeId(null);
-                  setNewFeeName("");
-                  setNewFeeAmount("");
-                  setFeesModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-3.5 py-2.5 text-xs font-bold text-emerald-100 transition hover:bg-emerald-500/35"
-              >
-                <PlusIcon className="h-4 w-4 text-emerald-300" />
-                Manage Fees ({clubFees.length})
-              </button>
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
+                onClick={() => openCreateModal()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2.5 text-xs font-bold text-white shadow-[0_0_22px_rgba(56,189,248,0.65)] transition hover:from-blue-500 hover:to-sky-300"
               >
                 <PlusIcon className="h-4 w-4" />
                 Create SOA
@@ -567,52 +641,76 @@ export default function SOAManager({
         </div>
       </div>
 
-      {/* ==================== 4 KPI CARDS ==================== */}
+      {/* ==================== 4 KPI CARDS (WITH ICON TILES) ==================== */}
       <div className="grid grid-cols-2 gap-3 sm:gap-3.5 lg:grid-cols-4">
-        <div className="dash-card min-w-0 rounded-2xl p-3.5 sm:p-4">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200/75 sm:text-[11px]">
-            Total Billed
-          </p>
-          <p className="mt-1 truncate text-base font-extrabold text-white sm:text-2xl">
-            {formatPeso(kpi.totalBilled)}
-          </p>
-          <p className="mt-0.5 text-[11px] text-sky-300">{soaData?.count ?? 0} statement(s)</p>
+        <div className="dash-card flex min-w-0 items-center gap-3 rounded-2xl p-3.5 sm:p-4">
+          <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 text-white shadow-[0_0_16px_rgba(56,189,248,0.45)] sm:flex">
+            <ReceiptIcon className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200/75">
+              Total Billed
+            </p>
+            <p className="mt-0.5 truncate text-base font-extrabold text-white sm:text-xl">
+              {formatPeso(kpi.totalBilled)}
+            </p>
+            <p className="text-[11px] text-sky-300">{soaData?.count ?? 0} statement(s)</p>
+          </div>
         </div>
 
-        <div className="dash-card min-w-0 rounded-2xl p-3.5 sm:p-4">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200/75 sm:text-[11px]">
-            Total Collected
-          </p>
-          <p className="mt-1 truncate text-base font-extrabold text-emerald-300 sm:text-2xl">
-            {formatPeso(kpi.totalPaid)}
-          </p>
-          <p className="mt-0.5 text-[11px] text-emerald-200/80">Recorded payments</p>
+        <div className="dash-card flex min-w-0 items-center gap-3 rounded-2xl p-3.5 sm:p-4">
+          <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-green-600 text-white shadow-[0_0_16px_rgba(16,185,129,0.45)] sm:flex">
+            <CheckIcon className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200/75">
+              Collected
+            </p>
+            <p className="mt-0.5 truncate text-base font-extrabold text-emerald-300 sm:text-xl">
+              {formatPeso(kpi.totalPaid)}
+            </p>
+            <p className="text-[11px] text-emerald-200/80">{kpi.collectionRate}% collected</p>
+          </div>
         </div>
 
-        <div className="dash-card min-w-0 rounded-2xl p-3.5 sm:p-4">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200/75 sm:text-[11px]">
-            Outstanding Balance
-          </p>
-          <p className="mt-1 truncate text-base font-extrabold text-amber-300 sm:text-2xl">
-            {formatPeso(kpi.totalBalance)}
-          </p>
-          <p className="mt-0.5 text-[11px] text-amber-200/80">Remaining payable</p>
+        <div className="dash-card flex min-w-0 items-center gap-3 rounded-2xl p-3.5 sm:p-4">
+          <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-[0_0_16px_rgba(245,158,11,0.45)] sm:flex">
+            <ClockIcon className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200/75">
+              Balance Due
+            </p>
+            <p className="mt-0.5 truncate text-base font-extrabold text-amber-300 sm:text-xl">
+              {formatPeso(kpi.totalBalance)}
+            </p>
+            <p className="text-[11px] text-amber-200/80">Remaining payable</p>
+          </div>
         </div>
 
-        <div className="dash-card min-w-0 rounded-2xl p-3.5 sm:p-4">
-          <p className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200/75 sm:text-[11px]">
-            Unpaid / Overdue
-          </p>
-          <p className="mt-1 truncate text-base font-extrabold text-rose-300 sm:text-2xl">
-            {kpi.pendingCount}
-          </p>
-          <p className="mt-0.5 text-[11px] text-rose-200/80">
-            {kpi.overdueCount > 0 ? `${kpi.overdueCount} overdue` : "Active receivables"}
-          </p>
+        <div className="dash-card flex min-w-0 items-center gap-3 rounded-2xl p-3.5 sm:p-4">
+          <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-rose-400 to-red-600 text-white shadow-[0_0_16px_rgba(244,63,94,0.45)] sm:flex">
+            <BellIcon className="h-5 w-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-200/75">
+              Unpaid / Overdue
+            </p>
+            <p className="mt-0.5 truncate text-base font-extrabold text-rose-300 sm:text-xl">
+              {kpi.pendingCount}
+            </p>
+            <p className="truncate text-[11px] text-rose-200/80">
+              {kpi.unverifiedPayments > 0
+                ? `${kpi.unverifiedPayments} to verify`
+                : kpi.overdueCount > 0
+                ? `${kpi.overdueCount} overdue`
+                : "No overdue"}
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* Toast */}
+      {/* Feedback Toast */}
       {toast && (
         <div
           role="status"
@@ -629,289 +727,724 @@ export default function SOAManager({
         </div>
       )}
 
-      {/* ==================== FILTER BAR ==================== */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
-        <div className="relative flex-1">
-          <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-300/70" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search player, SOA #, billing period, or parent..."
-            className="w-full rounded-xl border border-blue-400/30 bg-[#05133a]/90 py-2.5 pl-10 pr-4 text-xs text-white placeholder:text-blue-200/55 focus:border-sky-400 focus:outline-none sm:text-sm"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <CustomSelect
-            ariaLabel="Filter by status"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            size="sm"
-            className="min-w-[120px] flex-1 sm:flex-none sm:min-w-[130px]"
-            options={[
-              { value: "all", label: "All Status" },
-              { value: "Unpaid", label: "Unpaid" },
-              { value: "Partial", label: "Partial" },
-              { value: "Paid", label: "Paid" },
-              { value: "Overdue", label: "Overdue" },
-            ]}
-          />
-          <CustomSelect
-            ariaLabel="Filter by player type"
-            value={typeFilter}
-            onChange={(v) => setTypeFilter(v as "all" | "scholar" | "regular")}
-            size="sm"
-            className="min-w-[130px] flex-1 sm:flex-none sm:min-w-[140px]"
-            options={[
-              { value: "all", label: "All Players" },
-              { value: "scholar", label: "★ Full Scholars" },
-              { value: "regular", label: "Regular Players" },
-            ]}
-          />
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-3.5 py-2 text-xs font-bold text-white sm:px-4 sm:py-2.5"
-          >
-            <RefreshIcon className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-        </div>
-      </div>
-
       {error && (
         <div className="rounded-xl border border-rose-400/40 bg-rose-500/15 px-4 py-3 text-sm text-rose-200">
           {error}
         </div>
       )}
 
-      {/* ==================== SOA TABLE ==================== */}
-      <div className="dash-card overflow-hidden rounded-2xl">
-        {loading ? (
-          <div className="py-16 text-center text-sm text-blue-200/75">
-            Loading Statements of Account...
+      {/* ==================== ADMIN WORKSPACE TABS (STATEMENTS vs CLUB FEES) ==================== */}
+      {canManage && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-400/25 bg-[#041033]/85 p-2 shadow-[0_10px_28px_-14px_rgba(37,99,235,0.45)]">
+          <div className="inline-flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab("statements")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                activeTab === "statements"
+                  ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_16px_rgba(56,189,248,0.45)]"
+                  : "text-blue-200/80 hover:bg-blue-500/15 hover:text-white"
+              }`}
+            >
+              <ReceiptIcon className="h-4 w-4" />
+              Player Statements
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  activeTab === "statements" ? "bg-white/20 text-white" : "bg-sky-500/20 text-sky-300"
+                }`}
+              >
+                {allSOAs.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("fees")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                activeTab === "fees"
+                  ? "bg-gradient-to-r from-emerald-600 to-teal-500 text-white shadow-[0_0_16px_rgba(16,185,129,0.45)]"
+                  : "text-blue-200/80 hover:bg-blue-500/15 hover:text-white"
+              }`}
+            >
+              <ClipboardCheckIcon className="h-4 w-4" />
+              Club Fees
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  activeTab === "fees" ? "bg-white/20 text-white" : "bg-emerald-500/20 text-emerald-300"
+                }`}
+              >
+                {clubFees.length}
+              </span>
+            </button>
           </div>
-        ) : filteredSOAs.length === 0 ? (
-          <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
-            <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400 ring-1 ring-sky-400/30">
-              <ReceiptIcon className="h-6 w-6" />
-            </span>
-            <p className="mt-3 text-sm font-bold text-white">No Statements of Account found</p>
-            <p className="mt-1 max-w-sm text-xs text-blue-200/70">
-              {canManage
-                ? "Add your club payables in Manage Fees, then click Create SOA to bill a player."
-                : "No billing statements have been issued for your linked children yet."}
-            </p>
-            {canManage && (
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
+
+          <p className="hidden px-2 text-[11px] text-blue-200/70 md:block">
+            {activeTab === "fees"
+              ? "Fees saved here become 1-click checkboxes when creating a player's SOA."
+              : allSOAs.length === 0
+              ? "Step 1: Set prices in Club Fees • Step 2: Click Create SOA to bill a player."
+              : "Click any statement to inspect charges, add extra fees, or record payment."}
+          </p>
+        </div>
+      )}
+
+      {/* ==================== TAB 1: PLAYER STATEMENTS ==================== */}
+      {(!canManage || activeTab === "statements") && (
+        <div className="grid gap-5 xl:grid-cols-12">
+          {/* MAIN LEDGER COLUMN */}
+          <div className={`space-y-4 ${canManage ? "xl:col-span-9" : "xl:col-span-12"}`}>
+            {/* Status Filter Pills + Search */}
+            <div className="dash-card space-y-3 rounded-2xl p-3.5 sm:p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { key: "all", label: "All", count: statusCounts.all },
+                      { key: "Unpaid", label: "Unpaid", count: statusCounts.unpaid },
+                      { key: "Partial", label: "Partial", count: statusCounts.partial },
+                      { key: "Overdue", label: "Overdue", count: statusCounts.overdue },
+                      { key: "Paid", label: "Paid", count: statusCounts.paid },
+                    ] as const
+                  ).map((pill) => {
+                    const active = statusFilter.toLowerCase() === pill.key.toLowerCase();
+                    return (
+                      <button
+                        key={pill.key}
+                        type="button"
+                        onClick={() => setStatusFilter(pill.key)}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                          active
+                            ? "border-sky-300/80 bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.45)]"
+                            : "border-blue-400/20 bg-[#040f30]/80 text-blue-200/80 hover:border-sky-400/45 hover:text-white"
+                        }`}
+                      >
+                        <span>{pill.label}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                            active ? "bg-white/20 text-white" : "bg-blue-900/70 text-blue-200/80"
+                          }`}
+                        >
+                          {pill.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setFeesModalOpen(true)}
-                  className="rounded-xl border border-emerald-400/45 bg-emerald-500/20 px-4 py-2 text-xs font-bold text-emerald-100"
+                  onClick={() => void loadAll()}
+                  disabled={loading}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-400/30 bg-[#040f30]/90 px-3 py-1.5 text-xs font-bold text-sky-200 transition hover:border-sky-400/60 hover:text-white disabled:opacity-50"
                 >
-                  + Manage Fees
-                </button>
-                <button
-                  type="button"
-                  onClick={openCreateModal}
-                  className="rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2 text-xs font-bold text-white"
-                >
-                  + Create SOA
+                  <RefreshIcon className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                  Refresh
                 </button>
               </div>
-            )}
-          </div>
-        ) : (
-          <>
-            {/* Mobile SOA Cards (< md) */}
-            <div className="divide-y divide-blue-400/15 md:hidden">
-              {filteredSOAs.map((soa) => {
-                const unverifiedCount = soa.payments.filter((p) => !p.is_verified).length;
-                return (
-                  <div key={soa.soa_id} className="space-y-2.5 p-3.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-mono text-[11px] font-bold text-sky-300">
-                          {soa.soa_number}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                          <span className="truncate text-sm font-bold text-white">
-                            {soa.player_name}
-                          </span>
-                          {soa.is_scholar && (
-                            <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
-                              ★ Scholar
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-[11px] text-blue-200/75">
-                          {soa.billing_period} • Due {formatDateLabel(soa.due_date)}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <span
-                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${statusPillClass(soa.status)}`}
-                        >
-                          {soa.status}
-                        </span>
-                        {unverifiedCount > 0 && (
-                          <span className="text-[10px] font-semibold text-sky-300">
-                            {unverifiedCount} pending verify
-                          </span>
-                        )}
-                      </div>
-                    </div>
 
-                    <div className="grid grid-cols-3 gap-2 rounded-xl border border-blue-400/15 bg-[#040f30]/75 px-3 py-2 text-[11px]">
-                      <div className="min-w-0">
-                        <p className="text-[9.5px] uppercase text-blue-200/65">Total</p>
-                        <p className="truncate font-bold text-white">
-                          {formatPeso(soa.total_amount)}
-                        </p>
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[9.5px] uppercase text-blue-200/65">Paid</p>
-                        <p className="truncate font-bold text-emerald-300">
-                          {formatPeso(soa.amount_paid)}
-                        </p>
-                      </div>
-                      <div className="min-w-0 text-right">
-                        <p className="text-[9.5px] uppercase text-blue-200/65">Balance</p>
-                        <p className="truncate font-extrabold text-amber-300">
-                          {formatPeso(soa.balance)}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openDetailModal(soa)}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
-                      >
-                        <EyeIcon className="h-3.5 w-3.5" />
-                        {soa.balance > 0 && (canPay || isAdmin) ? "View / Pay" : "View Details"}
-                      </button>
-                      {canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => setDeletingSOA(soa)}
-                          title="Delete SOA"
-                          aria-label={`Delete ${soa.soa_number}`}
-                          className="rounded-lg border border-rose-400/30 bg-rose-500/10 p-2 text-rose-300 hover:bg-rose-500/25 hover:text-white"
-                        >
-                          <TrashIcon className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-300/70" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search player name, SOA #, billing period, or parent..."
+                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30]/90 py-2 pl-9 pr-3.5 text-xs text-white placeholder:text-blue-200/55 focus:border-sky-400 focus:outline-none sm:text-sm"
+                  />
+                </div>
+                {!isParent && (
+                  <CustomSelect
+                    ariaLabel="Filter by player type"
+                    value={typeFilter}
+                    onChange={(v) => setTypeFilter(v as "all" | "scholar" | "regular")}
+                    size="sm"
+                    className="w-full sm:w-[165px]"
+                    options={[
+                      { value: "all", label: "All Players" },
+                      { value: "scholar", label: "★ Full Scholars" },
+                      { value: "regular", label: "Regular Players" },
+                    ]}
+                  />
+                )}
+              </div>
             </div>
 
-            {/* Desktop & Tablet Table (>= md) */}
-            <div className="hidden overflow-x-auto sidebar-scroll md:block">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="border-b border-blue-400/15 bg-blue-950/60 text-[11px] font-semibold uppercase tracking-wider text-blue-200/75">
-                    <th className="py-3 pl-5 pr-3">SOA #</th>
-                    <th className="px-3 py-3">Player</th>
-                    <th className="px-3 py-3">Period</th>
-                    <th className="px-3 py-3">Due Date</th>
-                    <th className="px-3 py-3 text-right">Total</th>
-                    <th className="px-3 py-3 text-right">Paid</th>
-                    <th className="px-3 py-3 text-right">Balance</th>
-                    <th className="px-3 py-3">Status</th>
-                    <th className="py-3 pl-3 pr-5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-blue-400/10">
-                  {filteredSOAs.map((soa) => {
-                    const unverifiedCount = soa.payments.filter((p) => !p.is_verified).length;
-                    return (
-                      <tr key={soa.soa_id} className="transition hover:bg-blue-500/[0.07]">
-                        <td className="py-3 pl-5 pr-3 font-mono text-xs font-bold text-sky-200 whitespace-nowrap">
-                          {soa.soa_number}
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-white">{soa.player_name}</span>
-                            {soa.is_scholar && (
-                              <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
-                                ★ Scholar
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-blue-200/70">
-                            {[soa.age_category, soa.parent_name ? `Parent: ${soa.parent_name}` : ""]
-                              .filter(Boolean)
-                              .join(" • ")}
-                          </p>
-                        </td>
-                        <td className="px-3 py-3 text-xs text-blue-100 whitespace-nowrap">
-                          {soa.billing_period}
-                        </td>
-                        <td className="px-3 py-3 text-xs text-blue-200/80 whitespace-nowrap">
-                          {formatDateLabel(soa.due_date)}
-                        </td>
-                        <td className="px-3 py-3 text-right font-semibold text-white whitespace-nowrap">
-                          {formatPeso(soa.total_amount)}
-                        </td>
-                        <td className="px-3 py-3 text-right font-semibold text-emerald-300 whitespace-nowrap">
-                          {formatPeso(soa.amount_paid)}
-                        </td>
-                        <td className="px-3 py-3 text-right font-bold text-amber-300 whitespace-nowrap">
-                          {formatPeso(soa.balance)}
-                        </td>
-                        <td className="px-3 py-3 whitespace-nowrap">
-                          <div className="flex flex-col items-start gap-1">
-                            <span
-                              className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusPillClass(soa.status)}`}
-                            >
-                              {soa.status}
+            {/* Statements Card */}
+            <div className="dash-card overflow-hidden rounded-2xl">
+              {loading ? (
+                <div className="py-16 text-center text-sm text-blue-200/75">
+                  Loading Statements of Account...
+                </div>
+              ) : filteredSOAs.length === 0 ? (
+                allSOAs.length === 0 && canManage ? (
+                  /* Guided 2-Step Onboarding when Club has 0 SOAs */
+                  <div className="p-6 sm:p-8">
+                    <div className="mx-auto max-w-xl text-center">
+                      <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400 ring-1 ring-sky-400/35">
+                        <ReceiptIcon className="h-6 w-6" />
+                      </span>
+                      <h3 className="mt-3 text-base font-extrabold text-white sm:text-lg">
+                        Ready to Issue Your First Statement of Account
+                      </h3>
+                      <p className="mt-1 text-xs text-blue-200/75">
+                        Follow these 2 simple steps to start billing players cleanly:
+                      </p>
+                    </div>
+
+                    <div className="mx-auto mt-5 grid max-w-2xl gap-3 sm:grid-cols-2">
+                      <div className="flex flex-col justify-between rounded-2xl border border-emerald-400/30 bg-[#040f30]/85 p-4">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10.5px] font-bold text-emerald-300">
+                              Step 1
                             </span>
-                            {unverifiedCount > 0 && (
-                              <span className="text-[10px] font-semibold text-sky-300">
-                                {unverifiedCount} pending verify
+                            {clubFees.length > 0 && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-300">
+                                <CheckIcon className="h-3.5 w-3.5" />
+                                {clubFees.length} saved
                               </span>
                             )}
                           </div>
-                        </td>
-                        <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
+                          <p className="mt-2.5 text-sm font-bold text-white">Set Your Club Fees</p>
+                          <p className="mt-1 text-xs text-blue-200/75">
+                            {clubFees.length > 0
+                              ? `You already have ${clubFees.length} payable(s) saved (${clubFees
+                                  .slice(0, 2)
+                                  .map((f) => f.name)
+                                  .join(", ")}${clubFees.length > 2 ? "..." : ""}).`
+                              : "Add reusable fees like Monthly Training, Jersey, or Tournament Fee."}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("fees")}
+                          className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/30 hover:text-white"
+                        >
+                          <ClipboardCheckIcon className="h-4 w-4" />
+                          {clubFees.length > 0 ? "View / Edit Club Fees" : "Add Club Fees"}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-col justify-between rounded-2xl border border-sky-400/40 bg-gradient-to-b from-blue-900/35 to-[#040f30]/90 p-4">
+                        <div>
+                          <span className="rounded-full bg-sky-500/25 px-2.5 py-0.5 text-[10.5px] font-bold text-sky-200">
+                            Step 2
+                          </span>
+                          <p className="mt-2.5 text-sm font-bold text-white">Create a Player SOA</p>
+                          <p className="mt-1 text-xs text-blue-200/75">
+                            Pick a player, check which fees apply, set the due date, and issue their
+                            statement immediately.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openCreateModal()}
+                          className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-3.5 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.5)] transition hover:from-blue-500 hover:to-sky-300"
+                        >
+                          <PlusIcon className="h-4 w-4" />
+                          Create First SOA
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center px-4 py-14 text-center">
+                    <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400 ring-1 ring-sky-400/30">
+                      <ReceiptIcon className="h-6 w-6" />
+                    </span>
+                    <p className="mt-3 text-sm font-bold text-white">
+                      {allSOAs.length > 0
+                        ? "No matching statements"
+                        : "No Statements of Account yet"}
+                    </p>
+                    <p className="mt-1 max-w-sm text-xs text-blue-200/70">
+                      {allSOAs.length > 0
+                        ? "Try clearing your search or choosing a different status filter."
+                        : "No billing statements have been issued for your linked children yet."}
+                    </p>
+                    {allSOAs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearch("");
+                          setStatusFilter("all");
+                          setTypeFilter("all");
+                        }}
+                        className="mt-3 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30"
+                      >
+                        Reset Filters
+                      </button>
+                    )}
+                  </div>
+                )
+              ) : (
+                <>
+                  {/* Mobile SOA Cards (< md) */}
+                  <div className="divide-y divide-blue-400/15 md:hidden">
+                    {filteredSOAs.map((soa) => {
+                      const unverifiedCount = soa.payments.filter((p) => !p.is_verified).length;
+                      return (
+                        <div key={soa.soa_id} className="space-y-2.5 p-3.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-sm font-bold text-white">
+                                  {soa.player_name}
+                                </span>
+                                {soa.is_scholar && (
+                                  <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                                    ★ Scholar
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-0.5 font-mono text-[11px] text-sky-300/90">
+                                {soa.soa_number} • {soa.billing_period}
+                              </p>
+                              <p className="text-[11px] text-blue-200/70">
+                                Due {formatDateLabel(soa.due_date)}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-1">
+                              <span
+                                className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${statusPillClass(soa.status)}`}
+                              >
+                                {soa.status}
+                              </span>
+                              {unverifiedCount > 0 && (
+                                <span className="text-[10px] font-semibold text-sky-300">
+                                  {unverifiedCount} to verify
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 rounded-xl border border-blue-400/15 bg-[#040f30]/75 px-3 py-2 text-[11px]">
+                            <div className="min-w-0">
+                              <p className="text-[9.5px] uppercase text-blue-200/65">Total</p>
+                              <p className="truncate font-bold text-white">
+                                {formatPeso(soa.total_amount)}
+                              </p>
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[9.5px] uppercase text-blue-200/65">Paid</p>
+                              <p className="truncate font-bold text-emerald-300">
+                                {formatPeso(soa.amount_paid)}
+                              </p>
+                            </div>
+                            <div className="min-w-0 text-right">
+                              <p className="text-[9.5px] uppercase text-blue-200/65">Balance</p>
+                              <p className="truncate font-extrabold text-amber-300">
+                                {formatPeso(soa.balance)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
                               onClick={() => openDetailModal(soa)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
+                              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
                             >
                               <EyeIcon className="h-3.5 w-3.5" />
-                              {soa.balance > 0 && (canPay || isAdmin) ? "View / Pay" : "View"}
+                              {soa.balance > 0 && (canPay || isAdmin)
+                                ? isParent
+                                  ? "Pay / View Details"
+                                  : "View / Pay"
+                                : "View Receipt"}
                             </button>
                             {canDelete && (
                               <button
                                 type="button"
                                 onClick={() => setDeletingSOA(soa)}
                                 title="Delete SOA"
-                                className="rounded-lg border border-rose-400/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/25 hover:text-white"
+                                aria-label={`Delete ${soa.soa_number}`}
+                                className="rounded-lg border border-rose-400/30 bg-rose-500/10 p-2 text-rose-300 hover:bg-rose-500/25 hover:text-white"
                               >
-                                <TrashIcon className="h-3.5 w-3.5" />
+                                <TrashIcon className="h-4 w-4" />
                               </button>
                             )}
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-      {/* ==================== CREATE SOA MODAL ==================== */}
+                  {/* Desktop Table (>= md) — Clean 6-column layout that NEVER clips */}
+                  <div className="sidebar-scroll hidden overflow-x-auto md:block">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-blue-400/15 bg-blue-950/60 text-[11px] font-semibold uppercase tracking-wider text-blue-200/75">
+                          <th className="py-3 pl-4 pr-2">Player &amp; SOA #</th>
+                          <th className="px-2.5 py-3">Period &amp; Due</th>
+                          <th className="px-2.5 py-3 text-right">Total</th>
+                          <th className="px-2.5 py-3 text-right">Paid</th>
+                          <th className="px-2.5 py-3 text-right">Balance</th>
+                          <th className="py-3 pl-2.5 pr-4 text-right">Status &amp; Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-blue-400/10">
+                        {filteredSOAs.map((soa) => {
+                          const unverifiedCount = soa.payments.filter((p) => !p.is_verified).length;
+                          return (
+                            <tr
+                              key={soa.soa_id}
+                              onClick={() => openDetailModal(soa)}
+                              className="cursor-pointer transition hover:bg-blue-500/[0.08]"
+                            >
+                              <td className="py-3 pl-4 pr-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[13px] font-bold text-white">
+                                    {soa.player_name}
+                                  </span>
+                                  {soa.is_scholar && (
+                                    <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-200">
+                                      ★ Scholar
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-0.5 text-[11px] text-blue-200/70">
+                                  <span className="font-mono font-semibold text-sky-300">
+                                    {soa.soa_number}
+                                  </span>
+                                  {soa.age_category ? ` • ${soa.age_category}` : ""}
+                                  {soa.parent_name ? ` • ${soa.parent_name}` : ""}
+                                </p>
+                              </td>
+                              <td className="px-2.5 py-3 whitespace-nowrap">
+                                <p className="font-semibold text-blue-100">{soa.billing_period}</p>
+                                <p className="mt-0.5 text-[11px] text-blue-200/70">
+                                  Due {formatDateLabel(soa.due_date)}
+                                </p>
+                              </td>
+                              <td className="px-2.5 py-3 text-right font-semibold text-white whitespace-nowrap">
+                                {formatPeso(soa.total_amount)}
+                              </td>
+                              <td className="px-2.5 py-3 text-right font-semibold text-emerald-300 whitespace-nowrap">
+                                {formatPeso(soa.amount_paid)}
+                              </td>
+                              <td className="px-2.5 py-3 text-right font-bold text-amber-300 whitespace-nowrap">
+                                {formatPeso(soa.balance)}
+                              </td>
+                              <td
+                                className="py-3 pl-2.5 pr-4 text-right whitespace-nowrap"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="inline-flex items-center gap-2">
+                                  <div className="flex flex-col items-end gap-0.5">
+                                    <span
+                                      className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${statusPillClass(soa.status)}`}
+                                    >
+                                      {soa.status}
+                                    </span>
+                                    {unverifiedCount > 0 && (
+                                      <span className="text-[10px] font-semibold text-sky-300">
+                                        {unverifiedCount} to verify
+                                      </span>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => openDetailModal(soa)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1.5 text-xs font-bold text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
+                                  >
+                                    <EyeIcon className="h-3.5 w-3.5" />
+                                    {soa.balance > 0 && (canPay || isAdmin)
+                                      ? isParent
+                                        ? "Pay"
+                                        : "View / Pay"
+                                      : "View"}
+                                  </button>
+                                  {canDelete && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeletingSOA(soa)}
+                                      title="Delete SOA"
+                                      aria-label={`Delete ${soa.soa_number}`}
+                                      className="rounded-lg border border-rose-400/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/25 hover:text-white"
+                                    >
+                                      <TrashIcon className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT SIDEBAR (Admin/Manager only): Saved Club Fees + Collection Summary */}
+          {canManage && (
+            <div className="space-y-4 xl:col-span-3">
+              {/* Saved Club Fees Quick Panel */}
+              <div className="dash-card rounded-2xl p-4">
+                <div className="mb-3 flex items-center justify-between gap-2 border-b border-blue-400/15 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <ClipboardCheckIcon className="h-4 w-4 text-emerald-400" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+                      Club Fees ({clubFees.length})
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("fees")}
+                    className="text-[11px] font-bold text-sky-300 transition hover:text-white"
+                  >
+                    Manage →
+                  </button>
+                </div>
+
+                {clubFees.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-blue-400/25 bg-[#040f30]/60 p-3 text-center">
+                    <p className="text-xs text-blue-200/75">No saved club fees yet.</p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("fees")}
+                      className="mt-2 inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/35"
+                    >
+                      <PlusIcon className="h-3.5 w-3.5" />
+                      Add First Fee
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {clubFees.slice(0, 6).map((cf) => (
+                      <button
+                        key={`side-cf-${cf.fee_id}`}
+                        type="button"
+                        onClick={() => openCreateModal(cf)}
+                        title={`Create SOA with ${cf.name}`}
+                        className="group flex w-full items-center justify-between gap-2 rounded-xl border border-blue-400/20 bg-[#040f30]/80 px-3 py-2 text-left transition hover:border-emerald-400/50 hover:bg-emerald-500/10"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold text-white group-hover:text-emerald-200">
+                            {cf.name}
+                          </p>
+                          <p className="text-[10px] text-blue-200/65">Click to bill player</p>
+                        </div>
+                        <span className="shrink-0 font-mono text-xs font-extrabold text-emerald-300">
+                          {formatPeso(cf.fee)}
+                        </span>
+                      </button>
+                    ))}
+                    {clubFees.length > 6 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("fees")}
+                        className="w-full pt-1 text-center text-[11px] font-semibold text-sky-300 hover:text-white"
+                      >
+                        +{clubFees.length - 6} more fee(s)
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Collection Progress Card */}
+              <div className="dash-card space-y-3 rounded-2xl p-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+                    Collection Progress
+                  </h3>
+                  <span className="text-xs font-extrabold text-emerald-300">
+                    {kpi.collectionRate}%
+                  </span>
+                </div>
+                <div className="h-2.5 overflow-hidden rounded-full bg-blue-950/90 ring-1 ring-blue-400/25">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-sky-400 shadow-[0_0_12px_rgba(16,185,129,0.7)] transition-all"
+                    style={{ width: `${kpi.collectionRate}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-2.5 py-2">
+                    <p className="text-blue-200/70">Paid</p>
+                    <p className="font-extrabold text-emerald-300">{statusCounts.paid}</p>
+                  </div>
+                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-2.5 py-2">
+                    <p className="text-blue-200/70">Partial</p>
+                    <p className="font-extrabold text-sky-300">{statusCounts.partial}</p>
+                  </div>
+                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-2.5 py-2">
+                    <p className="text-blue-200/70">Unpaid</p>
+                    <p className="font-extrabold text-amber-300">{statusCounts.unpaid}</p>
+                  </div>
+                  <div className="rounded-lg border border-blue-400/15 bg-[#040f30]/75 px-2.5 py-2">
+                    <p className="text-blue-200/70">Overdue</p>
+                    <p className="font-extrabold text-rose-300">{statusCounts.overdue}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 2: CLUB FEES (INLINE CATALOG) ==================== */}
+      {canManage && activeTab === "fees" && (
+        <div className="grid gap-5 lg:grid-cols-12">
+          {/* Left: Add / Edit Fee Form */}
+          <div className="dash-card rounded-2xl p-5 lg:col-span-5">
+            <div className="mb-4 flex items-center justify-between border-b border-blue-400/20 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  {editingFeeId ? "Edit Club Fee" : "Add New Club Fee"}
+                </h3>
+                <p className="text-xs text-blue-200/75">
+                  Create reusable payables so you never retype prices when billing players.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveClubFee} className="space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-blue-200">
+                  Fee Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newFeeName}
+                  onChange={(e) => setNewFeeName(e.target.value)}
+                  placeholder="e.g. Monthly Training Fee, Jersey / Kit, Tournament Fee"
+                  className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2.5 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-blue-200">
+                  Amount (₱ PHP)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  required
+                  value={newFeeAmount}
+                  onChange={(e) => setNewFeeAmount(e.target.value)}
+                  placeholder="1500.00"
+                  className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2.5 text-sm font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {editingFeeId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingFeeId(null);
+                      setNewFeeName("");
+                      setNewFeeAmount("");
+                    }}
+                    className="rounded-xl border border-blue-400/25 px-4 py-2 text-xs font-semibold text-blue-200 hover:bg-white/5"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={savingFee}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-5 py-2.5 text-xs font-bold text-white shadow-[0_0_18px_rgba(16,185,129,0.45)] transition hover:brightness-110 disabled:opacity-50"
+                >
+                  <PlusIcon className="h-4 w-4" />
+                  {savingFee ? "Saving..." : editingFeeId ? "Update Club Fee" : "Save Club Fee"}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Right: Saved Club Fees List */}
+          <div className="dash-card rounded-2xl p-5 lg:col-span-7">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-blue-400/20 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  Saved Club Fees ({clubFees.length})
+                </h3>
+                <p className="text-xs text-blue-200/75">
+                  Click &ldquo;Bill Player&rdquo; on any fee to create an SOA pre-filled with that
+                  charge.
+                </p>
+              </div>
+            </div>
+
+            {clubFees.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-blue-400/25 bg-[#040f30]/50 py-12 text-center">
+                <ClipboardCheckIcon className="h-8 w-8 text-emerald-400/70" />
+                <p className="mt-2.5 text-sm font-bold text-white">No club fees saved yet</p>
+                <p className="mt-1 max-w-xs text-xs text-blue-200/70">
+                  Add your first fee on the left (e.g., Monthly Training — ₱1,500) to reuse it
+                  across all player SOAs.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {clubFees.map((f) => {
+                  const isEditing = editingFeeId === f.fee_id;
+                  return (
+                    <div
+                      key={f.fee_id}
+                      className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 transition ${
+                        isEditing
+                          ? "border-sky-400 bg-sky-500/15"
+                          : "border-blue-400/20 bg-[#040f30]/85 hover:border-sky-400/45"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-white">{f.name}</p>
+                          <p className="mt-1 font-mono text-base font-extrabold text-emerald-300">
+                            {formatPeso(f.fee)}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingFeeId(f.fee_id);
+                              setNewFeeName(f.name);
+                              setNewFeeAmount(String(f.fee));
+                            }}
+                            title={`Edit ${f.name}`}
+                            aria-label={`Edit ${f.name}`}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-sky-400/30 bg-sky-500/10 text-sky-200 transition hover:bg-sky-500/25 hover:text-white"
+                          >
+                            <EditIcon className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingFee(f)}
+                            title={`Delete ${f.name}`}
+                            aria-label={`Delete ${f.name}`}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg border border-rose-400/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/25 hover:text-white"
+                          >
+                            <TrashIcon className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => openCreateModal(f)}
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/15 py-2 text-xs font-bold text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
+                      >
+                        <PlusIcon className="h-3.5 w-3.5" />
+                        Bill a Player with This Fee
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== CREATE SOA MODAL (GUIDED 1-2-3 FLOW) ==================== */}
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
           <div
@@ -920,11 +1453,16 @@ export default function SOAManager({
           />
           <div className="dash-card sidebar-scroll relative z-10 max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-sky-400/35 p-4 shadow-2xl sm:p-5">
             <div className="mb-4 flex items-center justify-between border-b border-blue-400/20 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-white">Create Statement of Account</h3>
-                <p className="text-xs text-blue-200/75">
-                  Select a player and pick from your saved fees or add custom charges.
-                </p>
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 text-white">
+                  <ReceiptIcon className="h-5 w-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-white">Create Statement of Account</h3>
+                  <p className="text-xs text-blue-200/75">
+                    Pick a player, choose applicable fees, and issue the statement.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -936,162 +1474,249 @@ export default function SOAManager({
             </div>
 
             <form onSubmit={handleCreateSOA} className="space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-blue-200">Player</label>
+              {/* Step 1: Select Player */}
+              <div className="rounded-xl border border-blue-400/20 bg-[#040f30]/60 p-3.5">
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/25 text-[10px] font-extrabold text-sky-200">
+                    1
+                  </span>
+                  <label className="text-xs font-bold text-white">Select Player</label>
+                </div>
                 <CustomSelect
                   ariaLabel="Select player"
+                  leadingIcon={<UsersIcon className="h-4 w-4" />}
                   searchable
-                  searchPlaceholder="Search player, age group, or scholar..."
+                  searchPlaceholder="Search player name, age group, or scholar..."
                   value={createPlayerId}
                   onChange={setCreatePlayerId}
                   options={players.map((p) => ({
                     value: String(p.player_user_id),
                     label: `${p.full_name}${p.is_scholar ? " ★ Scholar" : ""}`,
                     sublabel: p.age_category || undefined,
-                    keywords: [p.full_name, p.age_category, p.is_scholar ? "scholar full scholar" : "regular"]
+                    keywords: [
+                      p.full_name,
+                      p.age_category,
+                      p.is_scholar ? "scholar full scholar" : "regular",
+                    ]
                       .filter(Boolean)
                       .join(" "),
                   }))}
                   className="w-full"
                 />
                 {selectedCreatePlayer?.is_scholar && (
-                  <p className="mt-1.5 text-[11px] font-semibold text-amber-200">
-                    ★ Full Scholar player — you can waive training fees and only add applicable charges.
+                  <p className="mt-2 rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200">
+                    ★ Full Scholar — skip training fees if waived, and only include applicable
+                    charges.
                   </p>
                 )}
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Billing Period
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={createPeriod}
-                    onChange={(e) => setCreatePeriod(e.target.value)}
-                    placeholder="December 2026"
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-sm text-white focus:border-sky-400 focus:outline-none"
-                  />
+              {/* Step 2: Period & Due Date */}
+              <div className="rounded-xl border border-blue-400/20 bg-[#040f30]/60 p-3.5">
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/25 text-[10px] font-extrabold text-sky-200">
+                    2
+                  </span>
+                  <span className="text-xs font-bold text-white">Billing Period &amp; Due Date</span>
                 </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">Due Date</label>
-                  <CustomDatePicker
-                    ariaLabel="SOA due date"
-                    size="sm"
-                    value={createDueDate}
-                    onChange={(v) => setCreateDueDate(v || getLocalTodayISO())}
-                  />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-blue-200">
+                      Billing Period
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={createPeriod}
+                      onChange={(e) => setCreatePeriod(e.target.value)}
+                      placeholder="e.g. December 2026"
+                      className="w-full rounded-xl border border-blue-400/25 bg-[#06184a] px-3 py-2 text-xs font-semibold text-white focus:border-sky-400 focus:outline-none sm:text-sm"
+                    />
+                    {periodSuggestions.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {periodSuggestions.map((label) => (
+                          <button
+                            key={label}
+                            type="button"
+                            onClick={() => setCreatePeriod(label)}
+                            className={`rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
+                              createPeriod === label
+                                ? "border-sky-400 bg-sky-500/25 text-white"
+                                : "border-blue-400/25 bg-[#040f30] text-blue-200/80 hover:text-white"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-blue-200">
+                      Due Date
+                    </label>
+                    <CustomDatePicker
+                      ariaLabel="SOA due date"
+                      size="sm"
+                      value={createDueDate}
+                      onChange={(v) => setCreateDueDate(v || getLocalTodayISO())}
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Fee Items */}
-              <div className="space-y-2.5">
+              {/* Step 3: Select Charges */}
+              <div className="space-y-3 rounded-xl border border-blue-400/20 bg-[#040f30]/60 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-blue-100">Fee Items (Add &amp; Fee)</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {clubFees.map((cf) => (
-                      <button
-                        key={`cf-btn-${cf.fee_id}`}
-                        type="button"
-                        onClick={() => addDraftItem(cf.name, cf.fee)}
-                        className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-500/30"
-                      >
-                        + {cf.name} ({formatPeso(cf.fee)})
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => addDraftItem("", 0)}
-                      className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2 py-1 text-[10.5px] font-bold text-sky-200 hover:bg-sky-500/30"
-                    >
-                      + Custom Row
-                    </button>
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-sky-500/25 text-[10px] font-extrabold text-sky-200">
+                      3
+                    </span>
+                    <span className="text-xs font-bold text-white">Select Fees &amp; Charges</span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={addCustomDraftRow}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/30"
+                  >
+                    <PlusIcon className="h-3 w-3" />
+                    Custom Charge
+                  </button>
                 </div>
 
-                <div className="space-y-2">
-                  {createItems.map((it) => (
-                    <div
-                      key={it.key}
-                      className="grid grid-cols-12 items-center gap-2 rounded-xl border border-blue-400/20 bg-[#040f30]/80 p-2.5"
-                    >
-                      <input
-                        type="text"
-                        value={it.add}
-                        onChange={(e) =>
-                          setCreateItems((prev) =>
-                            prev.map((row) =>
-                              row.key === it.key ? { ...row, add: e.target.value } : row
-                            )
-                          )
-                        }
-                        placeholder="Fee name (e.g. Monthly Training, Uniform Fee)"
-                        className="col-span-12 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none sm:col-span-7"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={it.fee}
-                        onChange={(e) =>
-                          setCreateItems((prev) =>
-                            prev.map((row) =>
-                              row.key === it.key ? { ...row, fee: e.target.value } : row
-                            )
-                          )
-                        }
-                        placeholder="0.00"
-                        className="col-span-10 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-right text-xs font-bold text-white focus:border-sky-400 focus:outline-none sm:col-span-4"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCreateItems((prev) => prev.filter((row) => row.key !== it.key))
-                        }
-                        className="col-span-2 flex justify-center rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/20 sm:col-span-1"
-                        aria-label="Remove item"
-                      >
-                        <TrashIcon className="h-3.5 w-3.5" />
-                      </button>
+                {/* Clickable Saved Club Fee Toggle Cards */}
+                {clubFees.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-emerald-300/90">
+                      Tap to Toggle Saved Club Fees
+                    </p>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {clubFees.map((cf) => {
+                        const checked = createItems.some((it) => it.feeId === cf.fee_id);
+                        return (
+                          <button
+                            key={`toggle-cf-${cf.fee_id}`}
+                            type="button"
+                            onClick={() => togglePresetFeeInDraft(cf)}
+                            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition ${
+                              checked
+                                ? "border-emerald-400/75 bg-emerald-500/20 text-white shadow-[0_0_14px_rgba(16,185,129,0.22)]"
+                                : "border-blue-400/20 bg-[#06184a]/70 text-blue-100 hover:border-sky-400/45"
+                            }`}
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                  checked
+                                    ? "border-emerald-300 bg-emerald-500 text-white"
+                                    : "border-blue-400/45 bg-[#040f30]"
+                                }`}
+                              >
+                                {checked && <CheckIcon className="h-3 w-3" />}
+                              </span>
+                              <span className="truncate text-xs font-bold">{cf.name}</span>
+                            </div>
+                            <span className="shrink-0 font-mono text-xs font-extrabold text-emerald-300">
+                              {formatPeso(cf.fee)}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
-                  ))}
+                  </div>
+                )}
+
+                {/* Editable Line Items */}
+                <div className="space-y-2">
+                  {createItems.length === 0 ? (
+                    <p className="rounded-lg border border-dashed border-blue-400/25 py-4 text-center text-xs text-blue-200/70">
+                      Tap a club fee above or click &ldquo;+ Custom Charge&rdquo; to add an item.
+                    </p>
+                  ) : (
+                    createItems.map((it) => (
+                      <div
+                        key={it.key}
+                        className="grid grid-cols-12 items-center gap-2 rounded-xl border border-blue-400/20 bg-[#06184a]/75 p-2"
+                      >
+                        <input
+                          type="text"
+                          value={it.add}
+                          onChange={(e) =>
+                            setCreateItems((prev) =>
+                              prev.map((row) =>
+                                row.key === it.key ? { ...row, add: e.target.value } : row
+                              )
+                            )
+                          }
+                          placeholder="Charge description..."
+                          className="col-span-12 rounded-lg border border-blue-400/25 bg-[#040f30] px-2.5 py-1.5 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none sm:col-span-7"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={it.fee}
+                          onChange={(e) =>
+                            setCreateItems((prev) =>
+                              prev.map((row) =>
+                                row.key === it.key ? { ...row, fee: e.target.value } : row
+                              )
+                            )
+                          }
+                          placeholder="0.00"
+                          className="col-span-10 rounded-lg border border-blue-400/25 bg-[#040f30] px-2.5 py-1.5 text-right text-xs font-bold text-white focus:border-sky-400 focus:outline-none sm:col-span-4"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCreateItems((prev) => prev.filter((row) => row.key !== it.key))
+                          }
+                          className="col-span-2 flex justify-center rounded-lg p-1.5 text-rose-300 hover:bg-rose-500/20 sm:col-span-1"
+                          aria-label="Remove item"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
 
-                <div className="flex items-center justify-between rounded-xl border border-sky-400/30 bg-sky-500/10 px-3.5 py-2.5">
+                {/* Live Total Bar */}
+                <div className="flex items-center justify-between rounded-xl border border-sky-400/35 bg-sky-500/15 px-3.5 py-2.5">
                   <span className="text-xs font-bold text-sky-200">Total Amount Due</span>
-                  <span className="text-base font-extrabold text-white">
+                  <span className="font-mono text-base font-extrabold text-white">
                     {formatPeso(createTotal)}
                   </span>
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-blue-200">Notes</label>
+                <label className="mb-1 block text-xs font-semibold text-blue-200">
+                  Notes (Optional)
+                </label>
                 <input
                   type="text"
                   value={createNotes}
                   onChange={(e) => setCreateNotes(e.target.value)}
-                  placeholder="Optional billing notes..."
+                  placeholder="Optional payment instructions or remarks..."
                   className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setCreateOpen(false)}
-                  className="rounded-xl border border-blue-400/25 px-4 py-2 text-xs font-semibold text-blue-200"
+                  className="rounded-xl border border-blue-400/25 px-4 py-2 text-xs font-semibold text-blue-200 hover:bg-white/5"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-5 py-2 text-xs font-bold text-white disabled:opacity-50"
+                  className="rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-5 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.5)] disabled:opacity-50"
                 >
-                  {creating ? "Creating..." : "Create SOA"}
+                  {creating ? "Creating..." : "Issue SOA"}
                 </button>
               </div>
             </form>
@@ -1107,25 +1732,39 @@ export default function SOAManager({
             onClick={() => setSelectedSOA(null)}
           />
           <div className="dash-card sidebar-scroll relative z-10 max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-sky-400/35 p-4 shadow-2xl sm:p-5">
-            <div className="mb-4 flex items-start justify-between gap-3 border-b border-blue-400/20 pb-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-base font-extrabold text-white">{selectedSOA.soa_number}</h3>
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${statusPillClass(selectedSOA.status)}`}
-                  >
-                    {selectedSOA.status}
-                  </span>
-                  {selectedSOA.is_scholar && (
-                    <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                      ★ Full Scholar
+            {/* Invoice-Style Header */}
+            <div className="mb-4 flex items-start justify-between gap-3 border-b border-blue-400/20 pb-3.5">
+              <div className="flex items-start gap-3">
+                <Image src={crest} alt="ALAB FC" className="h-10 w-auto shrink-0" />
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-mono text-base font-extrabold text-white">
+                      {selectedSOA.soa_number}
+                    </h3>
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${statusPillClass(selectedSOA.status)}`}
+                    >
+                      {selectedSOA.status}
                     </span>
-                  )}
+                    {selectedSOA.is_scholar && (
+                      <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                        ★ Full Scholar
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs font-semibold text-white">
+                    {selectedSOA.player_name}
+                    {selectedSOA.age_category ? ` • ${selectedSOA.age_category}` : ""}
+                  </p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-blue-200/75">
+                    <span>{selectedSOA.billing_period}</span>
+                    <span>•</span>
+                    <span className="inline-flex items-center gap-1">
+                      <CalendarIcon className="h-3 w-3 text-sky-400" />
+                      Due {formatDateLabel(selectedSOA.due_date)}
+                    </span>
+                  </p>
                 </div>
-                <p className="mt-1 text-xs text-blue-200/80">
-                  {selectedSOA.player_name} ({selectedSOA.age_category || "ALAB FC"}) •{" "}
-                  {selectedSOA.billing_period} • Due {formatDateLabel(selectedSOA.due_date)}
-                </p>
               </div>
               <button
                 type="button"
@@ -1137,11 +1776,50 @@ export default function SOAManager({
             </div>
 
             <div className="space-y-4">
-              {/* Itemized Breakdown */}
+              {/* 3-Box Balance Summary */}
+              <div className="grid grid-cols-3 gap-2.5 text-xs">
+                <div className="rounded-xl border border-blue-400/20 bg-[#040f30]/85 p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-blue-200/70">
+                    Total Billed
+                  </p>
+                  <p className="mt-1 font-mono text-sm font-extrabold text-white sm:text-base">
+                    {formatPeso(selectedSOA.total_amount)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-emerald-200/80">Paid</p>
+                  <p className="mt-1 font-mono text-sm font-extrabold text-emerald-300 sm:text-base">
+                    {formatPeso(selectedSOA.amount_paid)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-amber-200/80">
+                    Balance Due
+                  </p>
+                  <p className="mt-1 font-mono text-sm font-extrabold text-amber-300 sm:text-base">
+                    {formatPeso(selectedSOA.balance)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Itemized Charges */}
               <div className="rounded-xl border border-blue-400/20 bg-[#040f30]/80 p-3.5">
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                  Itemized Charges
-                </p>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                    Itemized Charges ({selectedSOA.items.length})
+                  </p>
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => setAddChargeOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[10.5px] font-bold text-emerald-200 hover:bg-emerald-500/30"
+                    >
+                      <PlusIcon className="h-3 w-3" />
+                      {addChargeOpen ? "Close" : "Add Extra Charge"}
+                    </button>
+                  )}
+                </div>
+
                 <div className="divide-y divide-blue-400/10 text-xs">
                   {selectedSOA.items.length === 0 ? (
                     <p className="py-2 text-blue-200/65">No line items recorded.</p>
@@ -1155,7 +1833,7 @@ export default function SOAManager({
                           )}
                         </div>
                         <span
-                          className={`font-bold ${
+                          className={`font-mono font-bold ${
                             it.amount === 0 ? "text-amber-200" : "text-white"
                           }`}
                         >
@@ -1165,59 +1843,36 @@ export default function SOAManager({
                     ))
                   )}
                 </div>
-                <div className="mt-3 grid grid-cols-3 gap-2 border-t border-blue-400/20 pt-3 text-xs">
-                  <div>
-                    <p className="text-[10px] text-blue-200/70">Total Billed</p>
-                    <p className="font-bold text-white">{formatPeso(selectedSOA.total_amount)}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-blue-200/70">Amount Paid</p>
-                    <p className="font-bold text-emerald-300">
-                      {formatPeso(selectedSOA.amount_paid)}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[10px] text-blue-200/70">Balance Due</p>
-                    <p className="text-sm font-extrabold text-amber-300">
-                      {formatPeso(selectedSOA.balance)}
-                    </p>
-                  </div>
-                </div>
 
-                {canManage && (
+                {canManage && addChargeOpen && (
                   <form
                     onSubmit={handleAddExtraItemToSOA}
-                    className="mt-3 space-y-2 border-t border-blue-400/15 pt-3"
+                    className="mt-3 space-y-2.5 rounded-xl border border-emerald-400/30 bg-[#06184a]/80 p-3"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-300">
-                        Add Charge to This SOA
-                      </span>
-                      {clubFees.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {clubFees.map((cf) => (
-                            <button
-                              key={`det-cf-${cf.fee_id}`}
-                              type="button"
-                              onClick={() => {
-                                setExtraItemName(cf.name);
-                                setExtraItemFee(String(cf.fee));
-                              }}
-                              className="rounded-md border border-emerald-400/35 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
-                            >
-                              {cf.name} ({formatPeso(cf.fee)})
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                    {clubFees.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {clubFees.map((cf) => (
+                          <button
+                            key={`det-cf-${cf.fee_id}`}
+                            type="button"
+                            onClick={() => {
+                              setExtraItemName(cf.name);
+                              setExtraItemFee(String(cf.fee));
+                            }}
+                            className="rounded-md border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                          >
+                            + {cf.name} ({formatPeso(cf.fee)})
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-2">
                       <input
                         type="text"
                         value={extraItemName}
                         onChange={(e) => setExtraItemName(e.target.value)}
-                        placeholder="Fee name (Add)"
-                        className="min-w-[160px] flex-1 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                        placeholder="Charge name"
+                        className="min-w-[160px] flex-1 rounded-lg border border-blue-400/25 bg-[#040f30] px-2.5 py-1.5 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
                       />
                       <input
                         type="number"
@@ -1225,15 +1880,15 @@ export default function SOAManager({
                         step="0.01"
                         value={extraItemFee}
                         onChange={(e) => setExtraItemFee(e.target.value)}
-                        placeholder="Fee (₱)"
-                        className="w-28 rounded-lg border border-blue-400/25 bg-[#06184a] px-2.5 py-1.5 text-right text-xs font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                        placeholder="Amount (₱)"
+                        className="w-28 rounded-lg border border-blue-400/25 bg-[#040f30] px-2.5 py-1.5 text-right text-xs font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={addingExtraItem}
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                        className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
                       >
-                        {addingExtraItem ? "Adding..." : "+ Add"}
+                        {addingExtraItem ? "Adding..." : "Add Charge"}
                       </button>
                     </div>
                   </form>
@@ -1255,9 +1910,9 @@ export default function SOAManager({
                         className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-400/15 bg-[#06184a]/70 px-3 py-2 text-xs"
                       >
                         <div>
-                          <p className="font-bold text-emerald-300">
+                          <p className="font-mono font-bold text-emerald-300">
                             {formatPeso(pay.amount_paid)}{" "}
-                            <span className="font-normal text-blue-200">
+                            <span className="font-sans font-normal text-blue-200">
                               via {pay.payment_method}
                             </span>
                           </p>
@@ -1296,19 +1951,45 @@ export default function SOAManager({
                 )}
               </div>
 
-              {/* Submit / Record Payment Form */}
+              {/* Submit / Record Payment Form (1-Tap Method Pills!) */}
               {selectedSOA.balance > 0 && (canPay || isAdmin) && (
                 <form
                   onSubmit={handleSubmitPayment}
-                  className="space-y-3 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3.5"
+                  className="space-y-3 rounded-xl border border-emerald-400/35 bg-emerald-500/10 p-3.5"
                 >
                   <p className="text-xs font-bold text-emerald-200">
-                    {isAdmin ? "Record Payment (Auto-Verified)" : "Submit Payment"}
+                    {isAdmin ? "Record Payment (Auto-Verified)" : "Submit Payment Reference"}
                   </p>
-                  <div className="grid gap-2.5 sm:grid-cols-3">
+
+                  <div>
+                    <label className="mb-1.5 block text-[11px] font-semibold text-blue-100">
+                      Payment Method
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {PAYMENT_METHODS.map((method) => {
+                        const active = payMethod === method;
+                        return (
+                          <button
+                            key={method}
+                            type="button"
+                            onClick={() => setPayMethod(method)}
+                            className={`rounded-lg border px-2.5 py-2 text-xs font-bold transition ${
+                              active
+                                ? "border-emerald-300 bg-emerald-500/30 text-white shadow-[0_0_12px_rgba(16,185,129,0.3)]"
+                                : "border-blue-400/25 bg-[#040f30] text-blue-200 hover:border-sky-400/50 hover:text-white"
+                            }`}
+                          >
+                            {method}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-blue-100">
-                        Amount (₱)
+                        Amount Paid (₱)
                       </label>
                       <input
                         type="number"
@@ -1317,43 +1998,28 @@ export default function SOAManager({
                         required
                         value={payAmount}
                         onChange={(e) => setPayAmount(e.target.value)}
-                        className="w-full rounded-lg border border-blue-400/30 bg-[#040f30] px-3 py-2 text-xs font-bold text-white"
+                        className="w-full rounded-lg border border-blue-400/30 bg-[#040f30] px-3 py-2 text-xs font-bold text-white focus:border-sky-400 focus:outline-none"
                       />
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-blue-100">
-                        Method
-                      </label>
-                      <CustomSelect
-                        ariaLabel="Select payment method"
-                        size="sm"
-                        value={payMethod}
-                        onChange={setPayMethod}
-                        options={PAYMENT_METHODS.map((m) => ({
-                          value: m,
-                          label: m,
-                        }))}
-                        className="w-full"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-blue-100">
-                        Reference # (Opt.)
+                        Reference # (Optional)
                       </label>
                       <input
                         type="text"
                         value={payRef}
                         onChange={(e) => setPayRef(e.target.value)}
-                        placeholder="GCash / Bank Ref"
-                        className="w-full rounded-lg border border-blue-400/30 bg-[#040f30] px-3 py-2 text-xs text-white"
+                        placeholder="GCash / Maya / Bank Ref"
+                        className="w-full rounded-lg border border-blue-400/30 bg-[#040f30] px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
                       />
                     </div>
                   </div>
+
                   <div className="flex justify-end">
                     <button
                       type="submit"
                       disabled={paySubmitting}
-                      className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                      className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-5 py-2 text-xs font-bold text-white shadow-[0_0_16px_rgba(16,185,129,0.4)] disabled:opacity-50"
                     >
                       {paySubmitting
                         ? "Saving..."
@@ -1379,6 +2045,7 @@ export default function SOAManager({
                       onClick={() => void handleSendOverdueReminders(selectedSOA.soa_id, true)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/20 px-4 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/35 disabled:opacity-50"
                     >
+                      <MailIcon className="h-4 w-4 text-amber-300" />
                       {sendingReminders ? "Sending..." : "Send Overdue Reminder Email Now"}
                     </button>
                   </div>
@@ -1388,142 +2055,7 @@ export default function SOAManager({
         </div>
       )}
 
-      {/* ==================== MANAGE CLUB SOA FEES MODAL ==================== */}
-      {feesModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-          <div
-            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
-            onClick={() => setFeesModalOpen(false)}
-          />
-          <div className="dash-card sidebar-scroll relative z-10 max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-2xl border border-emerald-400/35 p-4 shadow-2xl sm:p-5">
-            <div className="mb-4 flex items-center justify-between border-b border-blue-400/20 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-white">Manage Club Fees (Mga Babayaran)</h3>
-                <p className="text-xs text-blue-200/75">
-                  Add reusable payables that Admin can quickly apply to any player&apos;s SOA.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setFeesModalOpen(false)}
-                className="rounded-lg p-1 text-blue-200 hover:bg-white/10"
-              >
-                <CloseIcon className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleSaveClubFee}
-              className="mb-4 space-y-3 rounded-xl border border-blue-400/20 bg-[#040f30]/80 p-3.5"
-            >
-              <div className="grid gap-2.5 sm:grid-cols-12">
-                <div className="sm:col-span-7">
-                  <label className="mb-1 block text-[11px] font-semibold text-blue-200">
-                    Fee Name (Add)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newFeeName}
-                    onChange={(e) => setNewFeeName(e.target.value)}
-                    placeholder="e.g. Monthly Training, Uniform Fee, ID Card"
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#06184a] px-3 py-2 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-5">
-                  <label className="mb-1 block text-[11px] font-semibold text-blue-200">
-                    Fee Amount (₱)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    required
-                    value={newFeeAmount}
-                    onChange={(e) => setNewFeeAmount(e.target.value)}
-                    placeholder="500.00"
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#06184a] px-3 py-2 text-right text-xs font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center justify-end gap-2">
-                {editingFeeId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingFeeId(null);
-                      setNewFeeName("");
-                      setNewFeeAmount("");
-                    }}
-                    className="rounded-lg border border-blue-400/25 px-3 py-1.5 text-xs font-semibold text-blue-200"
-                  >
-                    Cancel Edit
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  disabled={savingFee}
-                  className="inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
-                >
-                  <PlusIcon className="h-3.5 w-3.5" />
-                  {savingFee ? "Saving..." : editingFeeId ? "Update Fee" : "Add Fee"}
-                </button>
-              </div>
-            </form>
-
-            <div className="space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                Saved Fees ({clubFees.length})
-              </p>
-              {clubFees.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-blue-400/25 py-6 text-center text-xs text-blue-200/70">
-                  No club fees added yet. Add your first payable above!
-                </p>
-              ) : (
-                <div className="sidebar-scroll max-h-64 space-y-2 overflow-y-auto pr-1">
-                  {clubFees.map((f) => (
-                    <div
-                      key={f.fee_id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-blue-400/20 bg-[#040f30]/85 px-3.5 py-2.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-bold text-white">{f.name}</p>
-                        <p className="font-mono text-[11px] font-semibold text-emerald-300">
-                          {formatPeso(f.fee)}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingFeeId(f.fee_id);
-                            setNewFeeName(f.name);
-                            setNewFeeAmount(String(f.fee));
-                          }}
-                          className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/30"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={deletingFeeId === f.fee_id}
-                          onClick={() => void handleDeleteClubFee(f)}
-                          className="rounded-lg border border-rose-400/35 bg-rose-500/15 p-1.5 text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
-                          aria-label={`Delete ${f.name}`}
-                        >
-                          <TrashIcon className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== DELETE CONFIRMATION ==================== */}
+      {/* ==================== DELETE SOA CONFIRMATION ==================== */}
       <ConfirmModal
         open={Boolean(deletingSOA)}
         title="Delete Statement of Account?"
@@ -1536,6 +2068,21 @@ export default function SOAManager({
         busy={deletingBusy}
         onCancel={() => setDeletingSOA(null)}
         onConfirm={() => void confirmDeleteSOA()}
+      />
+
+      {/* ==================== DELETE CLUB FEE CONFIRMATION ==================== */}
+      <ConfirmModal
+        open={Boolean(deletingFee)}
+        title="Delete Club Fee?"
+        message={
+          deletingFee
+            ? `Remove "${deletingFee.name}" (${formatPeso(deletingFee.fee)}) from saved club fees? Existing SOAs will not be affected.`
+            : ""
+        }
+        confirmLabel="Delete Fee"
+        busy={deletingFeeBusy}
+        onCancel={() => setDeletingFee(null)}
+        onConfirm={() => void confirmDeleteClubFee()}
       />
     </div>
   );
