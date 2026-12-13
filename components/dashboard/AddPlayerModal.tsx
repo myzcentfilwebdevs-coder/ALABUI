@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { createPlayer, fetchParents, type ParentOption } from "@/lib/api";
+import {
+  createPlayer,
+  fetchParents,
+  fetchSOAFees,
+  type ParentOption,
+  type SOAFeeItem,
+} from "@/lib/api";
 import {
   CalendarIcon,
   CloseIcon,
@@ -63,6 +69,8 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
   const [position, setPosition] = useState<string>("Midfielder");
   const [jerseyNumber, setJerseyNumber] = useState<string>("");
   const [isScholar, setIsScholar] = useState<boolean>(false);
+  const [trainingFeeId, setTrainingFeeId] = useState<string>("");
+  const [bundleOptions, setBundleOptions] = useState<SOAFeeItem[]>([]);
 
   function handleBirthdateChange(nextDate: string) {
     setBirthdate(nextDate);
@@ -93,9 +101,12 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
     if (!open) return;
     let cancelled = false;
     async function loadParentOptions() {
-      const res = await fetchParents();
-      if (!cancelled && res.ok) {
-        setParents(res.data);
+      const [parentsRes, feesRes] = await Promise.all([fetchParents(), fetchSOAFees()]);
+      if (!cancelled && parentsRes.ok) {
+        setParents(parentsRes.data);
+      }
+      if (!cancelled && feesRes.ok) {
+        setBundleOptions(feesRes.data.filter((f) => f.billing_type === "bundle"));
       }
     }
     void loadParentOptions();
@@ -177,6 +188,7 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
       position,
       jersey_number: jerseyNum,
       is_scholar: isScholar,
+      training_fee_id: !isScholar && Number(trainingFeeId) > 0 ? Number(trainingFeeId) : null,
       ...(chosenParent
         ? {
             parent_user_id: chosenParent.user_id,
@@ -196,6 +208,7 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
       setAgeCategoryAuto(false);
       setJerseyNumber("");
       setIsScholar(false);
+      setTrainingFeeId("");
       setSelectedParentId("");
       setRelationship("Father");
       onCreated();
@@ -410,7 +423,10 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
               </button>
               <button
                 type="button"
-                onClick={() => setIsScholar(true)}
+                onClick={() => {
+                  setIsScholar(true);
+                  setTrainingFeeId("");
+                }}
                 className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
                   isScholar
                     ? "border-amber-400 bg-amber-500/20 text-amber-100 shadow-[0_0_16px_rgba(245,158,11,0.35)]"
@@ -420,6 +436,32 @@ export default function AddPlayerModal({ open, onClose, onCreated }: AddPlayerMo
                 ★ Full Scholar
               </button>
             </div>
+
+            {!isScholar && (
+              <div className="pt-1">
+                <label className="mb-1 block text-[11px] font-semibold text-blue-200/85">
+                  Training Billing Plan{" "}
+                  <span className="font-normal text-blue-300/65">(Optional)</span>
+                </label>
+                <CustomSelect
+                  ariaLabel="Training billing plan"
+                  size="sm"
+                  value={trainingFeeId}
+                  onChange={setTrainingFeeId}
+                  className="w-full"
+                  options={[
+                    {
+                      value: "",
+                      label: "Per Session (Default — Rate × Attended)",
+                    },
+                    ...bundleOptions.map((b) => ({
+                      value: String(b.fee_id),
+                      label: `Bundle: ${b.name}${b.sessions ? ` (${b.sessions} sessions)` : ""} — ₱${b.fee.toLocaleString("en-PH")} Fixed`,
+                    })),
+                  ]}
+                />
+              </div>
+            )}
           </div>
 
           {/* Optional Parent Link Section */}

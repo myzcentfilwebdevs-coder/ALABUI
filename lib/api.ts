@@ -69,6 +69,9 @@ export const DASHBOARD_ENDPOINTS = {
   soaFeeById: (feeId: number | string) => `${API_BASE_URL}/api/soa/fees/${feeId}`,
   soaItems: (soaId: number | string) => `${API_BASE_URL}/api/soa/${soaId}/items`,
   soaSendEmail: (soaId: number | string) => `${API_BASE_URL}/api/soa/${soaId}/send-email`,
+  soaSendEmails: `${API_BASE_URL}/api/soa/send-emails`,
+  soaAutoGeneratePreview: `${API_BASE_URL}/api/soa/auto-generate/preview`,
+  soaAutoGenerate: `${API_BASE_URL}/api/soa/auto-generate`,
   soaComputePreview: `${API_BASE_URL}/api/soa/compute-preview`,
   soaGenerateMonthly: `${API_BASE_URL}/api/soa/generate-monthly`,
   soaSendOverdueReminders: `${API_BASE_URL}/api/soa/send-overdue-reminders`,
@@ -1467,6 +1470,7 @@ export interface CreatePlayerPayload {
   position: string;
   jersey_number: number;
   is_scholar?: boolean;
+  training_fee_id?: number | null;
   parent_user_id?: number;
   parent_name?: string;
   relationship?: string;
@@ -1482,6 +1486,7 @@ export interface UpdatePlayerPayload {
   position?: string;
   jersey_number?: number;
   is_scholar?: boolean;
+  training_fee_id?: number | null;
   status?: string;
 }
 
@@ -2293,6 +2298,7 @@ export async function createPlayer(payload: CreatePlayerPayload) {
       position: payload.position.trim(),
       jersey_number: Number(payload.jersey_number),
       is_scholar: Boolean(payload.is_scholar),
+      ...(payload.training_fee_id !== undefined ? { training_fee_id: payload.training_fee_id } : {}),
       ...(payload.parent_user_id && payload.parent_user_id > 0
         ? { parent_user_id: payload.parent_user_id }
         : {}),
@@ -2317,6 +2323,7 @@ export async function updatePlayer(playerId: number, payload: UpdatePlayerPayloa
       ...(payload.position !== undefined ? { position: payload.position.trim() } : {}),
       ...(payload.jersey_number !== undefined ? { jersey_number: Number(payload.jersey_number) } : {}),
       ...(payload.is_scholar !== undefined ? { is_scholar: Boolean(payload.is_scholar) } : {}),
+      ...(payload.training_fee_id !== undefined ? { training_fee_id: payload.training_fee_id } : {}),
       ...(payload.status !== undefined ? { status: payload.status } : {}),
     },
   });
@@ -2463,6 +2470,12 @@ export interface LinkedPlayer {
   position: string;
   jersey_number: number | null;
   is_scholar: boolean;
+  training_fee_id?: number | null;
+  training_fee_name?: string;
+  training_fee_type?: string;
+  training_fee_amount?: number;
+  training_fee_sessions?: number | null;
+  billing_plan_label?: string;
   status: string;
 }
 
@@ -2562,6 +2575,19 @@ function normalizeLinkedPlayer(raw: Record<string, unknown>): LinkedPlayer {
   const isScholar = Boolean(
     raw.is_scholar ?? nestedProfile.is_scholar ?? nestedPlayer.is_scholar ?? false
   );
+  const rawTrainingFeeId =
+    raw.training_fee_id ?? nestedProfile.training_fee_id ?? nestedPlayer.training_fee_id ?? null;
+  const trainingFeeId =
+    rawTrainingFeeId !== null && rawTrainingFeeId !== undefined && Number(rawTrainingFeeId) > 0
+      ? Number(rawTrainingFeeId)
+      : null;
+  const rawTrainingSessions = raw.training_fee_sessions ?? null;
+  const trainingFeeSessions =
+    rawTrainingSessions !== null &&
+    rawTrainingSessions !== undefined &&
+    Number(rawTrainingSessions) > 0
+      ? Number(rawTrainingSessions)
+      : null;
 
   return {
     link_id: linkId !== null && !Number.isNaN(linkId) && linkId > 0 ? linkId : null,
@@ -2584,6 +2610,14 @@ function normalizeLinkedPlayer(raw: Record<string, unknown>): LinkedPlayer {
     position: String(raw.position ?? nestedProfile.position ?? nestedPlayer.position ?? ""),
     jersey_number: jersey !== null && !Number.isNaN(jersey) ? jersey : null,
     is_scholar: isScholar,
+    training_fee_id: trainingFeeId,
+    training_fee_name: String(raw.training_fee_name ?? ""),
+    training_fee_type: String(raw.training_fee_type ?? (isScholar ? "scholar" : "per_session")),
+    training_fee_amount: Number(raw.training_fee_amount ?? 0) || 0,
+    training_fee_sessions: trainingFeeSessions,
+    billing_plan_label: String(
+      raw.billing_plan_label ?? (isScholar ? "Full Scholar (Waived)" : "Per Session")
+    ),
     status: statusStr,
   };
 }
@@ -3495,6 +3529,8 @@ export interface SOARecord {
   status_id: number | null;
   status: string;
   notes: string;
+  email_sent_at?: string | null;
+  is_emailed?: boolean;
   items: SOAItemRecord[];
   payments: SOAPaymentRecord[];
   created_at: string;
@@ -3669,6 +3705,14 @@ function normalizeSOARecord(raw: Record<string, unknown>): SOARecord {
     status_id: raw.status_id !== null && raw.status_id !== undefined ? Number(raw.status_id) : null,
     status: String(raw.status ?? "Unpaid"),
     notes: String(raw.notes ?? ""),
+    email_sent_at:
+      typeof raw.email_sent_at === "string" && raw.email_sent_at.trim() !== ""
+        ? raw.email_sent_at
+        : null,
+    is_emailed:
+      typeof raw.is_emailed === "boolean"
+        ? raw.is_emailed
+        : Boolean(typeof raw.email_sent_at === "string" && raw.email_sent_at.trim() !== ""),
     items,
     payments,
     created_at: String(raw.created_at ?? ""),
@@ -3855,6 +3899,45 @@ export async function createSOA(payload: {
   );
 }
 
+export async function updateSOA(
+  soaId: number,
+  payload: {
+    billing_period?: string;
+    due_date?: string;
+    notes?: string;
+    send_email?: boolean;
+    items: Array<{
+      fee_type_id?: number | null;
+      fee_type?: string;
+      tournament_id?: number | null;
+      description: string;
+      amount: number;
+    }>;
+  }
+) {
+  return authRequest<Record<string, unknown> & { email_recipients_sent?: number }>(
+    DASHBOARD_ENDPOINTS.soaById(soaId),
+    {
+      method: "PUT",
+      body: {
+        ...(payload.billing_period !== undefined ? { billing_period: payload.billing_period } : {}),
+        ...(payload.due_date !== undefined ? { due_date: payload.due_date } : {}),
+        ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
+        ...(payload.send_email !== undefined ? { send_email: payload.send_email } : {}),
+        items: payload.items.map((it) => ({
+          ...(it.fee_type_id ? { fee_type_id: it.fee_type_id } : {}),
+          ...(it.fee_type ? { fee_type: it.fee_type } : {}),
+          ...(it.tournament_id ? { tournament_id: it.tournament_id } : {}),
+          description: it.description.trim(),
+          amount: Math.max(0, Number(it.amount) || 0),
+          add: it.description.trim(),
+          fee: Math.max(0, Number(it.amount) || 0),
+        })),
+      },
+    }
+  );
+}
+
 export async function generateMonthlySOAs(payload: {
   month: string;
   due_date?: string;
@@ -3945,13 +4028,44 @@ export async function notifyTournamentParents(tournamentId: number) {
 }
 
 
+export type SOAFeeBillingType = "fixed" | "bundle" | "per_session";
+
 export interface SOAFeeItem {
   fee_id: number;
   add: string;
   name: string;
   fee: number;
+  billing_type: SOAFeeBillingType;
+  sessions: number | null;
   is_active: boolean;
   created_at?: string;
+}
+
+function normalizeSOAFeeItem(f: Record<string, unknown>): SOAFeeItem {
+  const rawSessions = f.sessions;
+  const sessions =
+    rawSessions !== null && rawSessions !== undefined && Number(rawSessions) > 0
+      ? Math.round(Number(rawSessions))
+      : null;
+  const rawType = String(f.billing_type ?? "").toLowerCase();
+  const billing_type: SOAFeeBillingType =
+    rawType === "bundle" || rawType === "per_session" || rawType === "fixed"
+      ? rawType
+      : sessions && sessions > 1
+      ? "bundle"
+      : sessions === 1
+      ? "per_session"
+      : "fixed";
+  return {
+    fee_id: Number(f.fee_id ?? f.id ?? 0) || 0,
+    add: String(f.add ?? f.name ?? ""),
+    name: String(f.name ?? f.add ?? ""),
+    fee: Number(f.fee ?? f.amount ?? 0) || 0,
+    billing_type,
+    sessions,
+    is_active: typeof f.is_active === "boolean" ? f.is_active : true,
+    created_at: typeof f.created_at === "string" ? f.created_at : undefined,
+  };
 }
 
 export async function fetchSOAFees(): Promise<ApiResult<SOAFeeItem[]>> {
@@ -3959,36 +4073,44 @@ export async function fetchSOAFees(): Promise<ApiResult<SOAFeeItem[]>> {
   if (!res.ok || !res.data || typeof res.data !== "object") {
     return { ...res, data: [] };
   }
-  const list = asObjectArray(res.data.fees).map((f) => ({
-    fee_id: Number(f.fee_id ?? f.id ?? 0) || 0,
-    add: String(f.add ?? f.name ?? ""),
-    name: String(f.name ?? f.add ?? ""),
-    fee: Number(f.fee ?? f.amount ?? 0) || 0,
-    is_active: typeof f.is_active === "boolean" ? f.is_active : true,
-    created_at: typeof f.created_at === "string" ? f.created_at : undefined,
-  }));
+  const list = asObjectArray(res.data.fees).map(normalizeSOAFeeItem);
   return { ...res, data: list };
 }
 
-export async function createSOAFee(payload: { add: string; fee: number }) {
+export async function createSOAFee(payload: {
+  add: string;
+  fee: number;
+  billing_type?: SOAFeeBillingType;
+  sessions?: number | null;
+}) {
   return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaFees, {
     method: "POST",
     body: {
       add: payload.add.trim(),
       fee: Number(payload.fee) || 0,
+      ...(payload.billing_type ? { billing_type: payload.billing_type } : {}),
+      ...(payload.sessions !== undefined ? { sessions: payload.sessions } : {}),
     },
   });
 }
 
 export async function updateSOAFee(
   feeId: number,
-  payload: { add?: string; fee?: number; is_active?: boolean }
+  payload: {
+    add?: string;
+    fee?: number;
+    billing_type?: SOAFeeBillingType;
+    sessions?: number | null;
+    is_active?: boolean;
+  }
 ) {
   return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaFeeById(feeId), {
     method: "PUT",
     body: {
       ...(payload.add !== undefined ? { add: payload.add.trim() } : {}),
       ...(payload.fee !== undefined ? { fee: Number(payload.fee) || 0 } : {}),
+      ...(payload.billing_type !== undefined ? { billing_type: payload.billing_type } : {}),
+      ...(payload.sessions !== undefined ? { sessions: payload.sessions } : {}),
       ...(payload.is_active !== undefined ? { is_active: payload.is_active } : {}),
     },
   });
@@ -4002,7 +4124,7 @@ export async function deleteSOAFee(feeId: number) {
 
 export async function addFeeToSOA(
   soaId: number,
-  payload: { add: string; fee: number; fee_id?: number }
+  payload: { add: string; fee: number; fee_id?: number; send_email?: boolean }
 ) {
   return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaItems(soaId), {
     method: "POST",
@@ -4010,6 +4132,209 @@ export async function addFeeToSOA(
       add: payload.add.trim(),
       fee: Number(payload.fee) || 0,
       ...(payload.fee_id ? { fee_id: payload.fee_id } : {}),
+      ...(payload.send_email !== undefined ? { send_email: payload.send_email } : {}),
     },
+  });
+}
+
+export interface AutoSOAPreviewRow {
+  player_id: number;
+  player_name: string;
+  age_category: string;
+  jersey_number: number | null;
+  is_scholar: boolean;
+  parent_user_id: number | null;
+  parent_name: string;
+  parent_email: string;
+  saved_training_fee_id: number | null;
+  mode: "scholar" | "bundle" | "per_session";
+  fee_id: number | null;
+  fee_name: string;
+  bundle_sessions: number | null;
+  present_count: number;
+  late_count: number;
+  attended_sessions: number;
+  rate: number;
+  computed_amount: number;
+  computed_description: string;
+  already_has_soa: boolean;
+  existing_soa_number: string;
+}
+
+export interface AutoSOAPreviewResponse {
+  month: string;
+  billing_period: string;
+  start_date: string;
+  end_date: string;
+  default_due_date: string;
+  default_per_session_fee: SOAFeeItem | null;
+  default_per_session_rate: number;
+  available_bundles: SOAFeeItem[];
+  available_per_session_fees: SOAFeeItem[];
+  available_extra_fees: SOAFeeItem[];
+  summary: {
+    total_players: number;
+    ready_count: number;
+    already_billed_count: number;
+    scholar_count: number;
+    bundle_count: number;
+    per_session_count: number;
+    total_estimated_amount: number;
+  };
+  rows: AutoSOAPreviewRow[];
+}
+
+export async function fetchAutoGenerateSOAPreview(params?: {
+  month?: string;
+  billing_period?: string;
+  per_session_fee_id?: number;
+  per_session_rate?: number;
+  age_category?: string;
+  search?: string;
+}): Promise<ApiResult<AutoSOAPreviewResponse | null>> {
+  const qs = new URLSearchParams();
+  if (params?.month) qs.set("month", params.month);
+  if (params?.billing_period) qs.set("billing_period", params.billing_period);
+  if (params?.per_session_fee_id && params.per_session_fee_id > 0) {
+    qs.set("per_session_fee_id", String(params.per_session_fee_id));
+  }
+  if (params?.per_session_rate !== undefined && params.per_session_rate > 0) {
+    qs.set("per_session_rate", String(params.per_session_rate));
+  }
+  if (params?.age_category && params.age_category !== "all") {
+    qs.set("age_category", params.age_category);
+  }
+  if (params?.search?.trim()) qs.set("search", params.search.trim());
+  const q = qs.toString();
+  const url = q
+    ? `${DASHBOARD_ENDPOINTS.soaAutoGeneratePreview}?${q}`
+    : DASHBOARD_ENDPOINTS.soaAutoGeneratePreview;
+  const res = await authRequest<Record<string, unknown>>(url);
+  if (!res.ok || !res.data || typeof res.data !== "object") {
+    return { ...res, data: null };
+  }
+  const d = res.data;
+  const summaryRaw =
+    d.summary && typeof d.summary === "object" ? (d.summary as Record<string, unknown>) : {};
+  return {
+    ...res,
+    data: {
+      month: String(d.month ?? ""),
+      billing_period: String(d.billing_period ?? ""),
+      start_date: String(d.start_date ?? ""),
+      end_date: String(d.end_date ?? ""),
+      default_due_date: String(d.default_due_date ?? ""),
+      default_per_session_fee:
+        d.default_per_session_fee && typeof d.default_per_session_fee === "object"
+          ? normalizeSOAFeeItem(d.default_per_session_fee as Record<string, unknown>)
+          : null,
+      default_per_session_rate: Number(d.default_per_session_rate ?? 0) || 0,
+      available_bundles: asObjectArray(d.available_bundles).map(normalizeSOAFeeItem),
+      available_per_session_fees: asObjectArray(d.available_per_session_fees).map(
+        normalizeSOAFeeItem
+      ),
+      available_extra_fees: asObjectArray(d.available_extra_fees).map(normalizeSOAFeeItem),
+      summary: {
+        total_players: Number(summaryRaw.total_players ?? 0) || 0,
+        ready_count: Number(summaryRaw.ready_count ?? 0) || 0,
+        already_billed_count: Number(summaryRaw.already_billed_count ?? 0) || 0,
+        scholar_count: Number(summaryRaw.scholar_count ?? 0) || 0,
+        bundle_count: Number(summaryRaw.bundle_count ?? 0) || 0,
+        per_session_count: Number(summaryRaw.per_session_count ?? 0) || 0,
+        total_estimated_amount: Number(summaryRaw.total_estimated_amount ?? 0) || 0,
+      },
+      rows: asObjectArray(d.rows).map((r) => ({
+        player_id: Number(r.player_id ?? 0) || 0,
+        player_name: String(r.player_name ?? ""),
+        age_category: String(r.age_category ?? ""),
+        jersey_number:
+          r.jersey_number !== null && r.jersey_number !== undefined
+            ? Number(r.jersey_number)
+            : null,
+        is_scholar: Boolean(r.is_scholar),
+        parent_user_id:
+          r.parent_user_id !== null && r.parent_user_id !== undefined
+            ? Number(r.parent_user_id)
+            : null,
+        parent_name: String(r.parent_name ?? ""),
+        parent_email: String(r.parent_email ?? ""),
+        saved_training_fee_id:
+          r.saved_training_fee_id !== null && r.saved_training_fee_id !== undefined
+            ? Number(r.saved_training_fee_id)
+            : null,
+        mode:
+          r.mode === "scholar" || r.mode === "bundle" || r.mode === "per_session"
+            ? r.mode
+            : "per_session",
+        fee_id: r.fee_id !== null && r.fee_id !== undefined ? Number(r.fee_id) : null,
+        fee_name: String(r.fee_name ?? ""),
+        bundle_sessions:
+          r.bundle_sessions !== null && r.bundle_sessions !== undefined
+            ? Number(r.bundle_sessions)
+            : null,
+        present_count: Number(r.present_count ?? 0) || 0,
+        late_count: Number(r.late_count ?? 0) || 0,
+        attended_sessions: Number(r.attended_sessions ?? 0) || 0,
+        rate: Number(r.rate ?? 0) || 0,
+        computed_amount: Number(r.computed_amount ?? 0) || 0,
+        computed_description: String(r.computed_description ?? ""),
+        already_has_soa: Boolean(r.already_has_soa),
+        existing_soa_number: String(r.existing_soa_number ?? ""),
+      })),
+    },
+  };
+}
+
+export async function autoGenerateSOAs(payload: {
+  month: string;
+  billing_period?: string;
+  due_date?: string;
+  notes?: string;
+  per_session_fee_id?: number;
+  per_session_rate?: number;
+  skip_existing?: boolean;
+  skip_zero_non_scholar?: boolean;
+  send_email?: boolean;
+  players?: Array<{
+    player_id: number;
+    mode?: "scholar" | "bundle" | "per_session";
+    fee_id?: number | null;
+    save_plan_to_player?: boolean;
+    extra_items?: Array<{ add: string; fee: number }>;
+  }>;
+}) {
+  return authRequest<{
+    message?: string;
+    created_count?: number;
+    skipped_existing?: number;
+    skipped_zero?: number;
+    email_recipients_sent?: number;
+    created_soa_ids?: number[];
+  }>(DASHBOARD_ENDPOINTS.soaAutoGenerate, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function sendBulkSOAEmails(payload?: {
+  soa_ids?: number[];
+  billing_period?: string;
+  only_unsent?: boolean;
+  revised?: boolean;
+}) {
+  return authRequest<{
+    message?: string;
+    result?: {
+      checked_count: number;
+      sent_soa_count: number;
+      sent_email_count: number;
+      skipped_already_sent: number;
+      skipped_no_email: number;
+      failed_count: number;
+      sent_soa_numbers: string[];
+    };
+  }>(DASHBOARD_ENDPOINTS.soaSendEmails, {
+    method: "POST",
+    body: payload ?? { only_unsent: true },
   });
 }

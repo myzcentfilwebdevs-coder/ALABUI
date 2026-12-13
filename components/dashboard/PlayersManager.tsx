@@ -11,6 +11,7 @@ import {
   fetchMyPlayers,
   fetchParentPlayers,
   fetchParents,
+  fetchSOAFees,
   getLocalTodayISO,
   linkParentPlayers,
   markSingleDailyAttendance,
@@ -20,6 +21,7 @@ import {
   type AttendanceStatus,
   type LinkedPlayer,
   type ParentOption,
+  type SOAFeeItem,
 } from "@/lib/api";
 import {
   BarChartIcon,
@@ -234,6 +236,8 @@ export default function PlayersManager({
   const [positionFilter, setPositionFilter] = useState<string>("all");
   const [page, setPage] = useState<number>(1);
   const [togglingScholarId, setTogglingScholarId] = useState<number | null>(null);
+  const [savingPlanPlayerId, setSavingPlanPlayerId] = useState<number | null>(null);
+  const [bundleFees, setBundleFees] = useState<SOAFeeItem[]>([]);
 
   // Parent Directory Lookup state
   const [selectedParentId, setSelectedParentId] = useState<string>("");
@@ -281,11 +285,12 @@ export default function PlayersManager({
     setLoading(true);
     setError(null);
 
-    const [rosterRes, mineRes, parentsRes, historyRes] = await Promise.all([
+    const [rosterRes, mineRes, parentsRes, historyRes, feesRes] = await Promise.all([
       isParent && !canLinkParent ? Promise.resolve(null) : fetchAllPlayersRoster(),
       fetchMyPlayers(),
       isParent ? Promise.resolve(null) : fetchParents(),
       fetchAllAttendanceHistory(),
+      isAdmin ? fetchSOAFees() : Promise.resolve(null),
     ]);
 
     if (isParent) {
@@ -306,6 +311,10 @@ export default function PlayersManager({
       if (mineRes.ok) {
         setMyChildren(mineRes.data);
       }
+    }
+
+    if (feesRes && feesRes.ok) {
+      setBundleFees(feesRes.data.filter((f) => f.billing_type === "bundle"));
     }
 
     // Hydrate Quick Stats from Attendance History (fallback to Daily Attendance)
@@ -395,7 +404,7 @@ export default function PlayersManager({
     }
 
     setLoading(false);
-  }, [isParent, canLinkParent]);
+  }, [isParent, canLinkParent, isAdmin]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -597,6 +606,45 @@ export default function PlayersManager({
       setToast({
         type: "error",
         message: res.message || "Failed to update player scholar status.",
+      });
+    }
+  }
+
+  async function handleChangeTrainingPlan(player: LinkedPlayer, nextFeeId: number | null) {
+    if (!isAdmin || savingPlanPlayerId !== null) return;
+    const playerName = getPlayerDisplayName(player);
+    const chosenBundle = nextFeeId ? bundleFees.find((b) => b.fee_id === nextFeeId) : null;
+    setSavingPlanPlayerId(player.player_user_id);
+    const res = await updatePlayer(player.player_user_id, { training_fee_id: nextFeeId });
+    setSavingPlanPlayerId(null);
+
+    if (res.ok) {
+      const patch = (p: LinkedPlayer) =>
+        p.player_user_id === player.player_user_id
+          ? {
+              ...p,
+              training_fee_id: nextFeeId,
+              training_fee_name: chosenBundle ? chosenBundle.name : "",
+              training_fee_type: chosenBundle ? "bundle" : "per_session",
+              training_fee_amount: chosenBundle ? chosenBundle.fee : 0,
+              training_fee_sessions: chosenBundle ? chosenBundle.sessions : null,
+              billing_plan_label: chosenBundle ? chosenBundle.name : "Per Session",
+            }
+          : p;
+      setRoster((prev) => prev.map(patch));
+      setMyChildren((prev) => prev.map(patch));
+      setParentChildren((prev) => prev.map(patch));
+      setToast({
+        type: "success",
+        message: chosenBundle
+          ? `${playerName} assigned to Bundle: ${chosenBundle.name}.`
+          : `${playerName} set to Per Session billing.`,
+      });
+      if (onDataChanged) onDataChanged();
+    } else {
+      setToast({
+        type: "error",
+        message: res.message || "Failed to update training billing plan.",
       });
     }
   }
@@ -1649,6 +1697,39 @@ export default function PlayersManager({
                                       Regular
                                     </span>
                                   )}
+                                  {!player.is_scholar && isAdmin && bundleFees.length > 0 ? (
+                                    <CustomSelect
+                                      ariaLabel={`Billing plan for ${displayName}`}
+                                      size="xs"
+                                      pill
+                                      disabled={savingPlanPlayerId === player.player_user_id}
+                                      value={player.training_fee_id ? String(player.training_fee_id) : ""}
+                                      onChange={(val) => {
+                                        const nextId = val ? Number(val) : null;
+                                        void handleChangeTrainingPlan(player, nextId);
+                                      }}
+                                      menuMinWidth={210}
+                                      className={`max-w-[138px] !py-0.5 !px-2 !text-[9.5px] ${
+                                        player.training_fee_id
+                                          ? "!border-emerald-400/55 !bg-emerald-500/20 !text-emerald-200"
+                                          : "!border-sky-400/35 !bg-[#06184a] !text-sky-200/90"
+                                      }`}
+                                      options={[
+                                        { value: "", label: "Per Session" },
+                                        ...bundleFees.map((b) => ({
+                                          value: String(b.fee_id),
+                                          label: `Bundle: ${b.name}`,
+                                          sublabel: b.sessions
+                                            ? `${b.sessions} sessions • ₱${b.fee.toLocaleString("en-PH")}`
+                                            : `Fixed ₱${b.fee.toLocaleString("en-PH")}`,
+                                        })),
+                                      ]}
+                                    />
+                                  ) : !player.is_scholar && player.training_fee_id && player.training_fee_name ? (
+                                    <span className="inline-flex items-center rounded-full border border-emerald-400/45 bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-bold leading-none text-emerald-200">
+                                      Bundle: {player.training_fee_name}
+                                    </span>
+                                  ) : null}
                                 </div>
                               </div>
                             </div>

@@ -16,14 +16,18 @@ import {
   fetchSOAFees,
   fetchSOAs,
   getLocalTodayISO,
+  sendBulkSOAEmails,
   sendOverdueSOAReminders,
   sendSOAEmail,
   submitSOAPayment,
+  updateSOA,
   updateSOAFee,
   verifySOAPayment,
   type LinkedPlayer,
   type ParentOption,
+  type SOAFeeBillingType,
   type SOAFeeItem,
+  type SOAItemRecord,
   type SOAListResponse,
   type SOARecord,
 } from "@/lib/api";
@@ -48,6 +52,7 @@ import {
 import CustomSelect from "@/components/ui/CustomSelect";
 import CustomDatePicker from "@/components/ui/CustomDatePicker";
 import ConfirmModal from "./ConfirmModal";
+import AutoGenerateSOAModal from "./AutoGenerateSOAModal";
 
 interface SOAManagerProps {
   roleId: number;
@@ -161,10 +166,14 @@ export default function SOAManager({
   // Club Fees workspace state
   const [newFeeName, setNewFeeName] = useState<string>("");
   const [newFeeAmount, setNewFeeAmount] = useState<string>("");
+  const [newFeeBillingType, setNewFeeBillingType] = useState<SOAFeeBillingType>("fixed");
+  const [newFeeSessions, setNewFeeSessions] = useState<string>("");
   const [editingFeeId, setEditingFeeId] = useState<number | null>(null);
   const [savingFee, setSavingFee] = useState<boolean>(false);
   const [deletingFee, setDeletingFee] = useState<SOAFeeItem | null>(null);
   const [deletingFeeBusy, setDeletingFeeBusy] = useState<boolean>(false);
+  const [autoGenOpen, setAutoGenOpen] = useState<boolean>(false);
+  const [sendingBulkEmails, setSendingBulkEmails] = useState<boolean>(false);
 
   // Create SOA modal state (Parent-first -> Linked Players -> Per-Player Fees)
   const [createOpen, setCreateOpen] = useState<boolean>(false);
@@ -179,7 +188,7 @@ export default function SOAManager({
   const [periodSuggestions, setPeriodSuggestions] = useState<string[]>([]);
   const [createDueDate, setCreateDueDate] = useState<string>("");
   const [createNotes, setCreateNotes] = useState<string>("");
-  const [createSendEmail, setCreateSendEmail] = useState<boolean>(true);
+  const [createSendEmail, setCreateSendEmail] = useState<boolean>(false);
   const [creating, setCreating] = useState<boolean>(false);
 
   // Statement Detail & Payment modal state
@@ -193,6 +202,12 @@ export default function SOAManager({
   const [extraItemName, setExtraItemName] = useState<string>("");
   const [extraItemFee, setExtraItemFee] = useState<string>("");
   const [addingExtraItem, setAddingExtraItem] = useState<boolean>(false);
+  const [editingItemId, setEditingItemId] = useState<number | null>(null);
+  const [editingItemName, setEditingItemName] = useState<string>("");
+  const [editingItemAmount, setEditingItemAmount] = useState<string>("");
+  const [savingItemEdit, setSavingItemEdit] = useState<boolean>(false);
+  const [deletingItem, setDeletingItem] = useState<SOAItemRecord | null>(null);
+  const [deletingItemBusy, setDeletingItemBusy] = useState<boolean>(false);
 
   // Delete SOA confirm & Overdue reminders
   const [deletingSOA, setDeletingSOA] = useState<SOARecord | null>(null);
@@ -329,7 +344,7 @@ export default function SOAManager({
     setCreatePeriod(suggestions[0] || "");
     setCreateDueDate(getLocalTodayISO());
     setCreateNotes("");
-    setCreateSendEmail(true);
+    setCreateSendEmail(false);
 
     const initialItems: DraftSOAItem[] = preselectedFee
       ? [
@@ -612,16 +627,37 @@ export default function SOAManager({
       return;
     }
 
+    const parsedSessions =
+      newFeeBillingType === "bundle" && newFeeSessions.trim() !== ""
+        ? Math.max(0, Math.round(Number(newFeeSessions)))
+        : null;
+    if (
+      newFeeBillingType === "bundle" &&
+      newFeeSessions.trim() !== "" &&
+      (Number.isNaN(Number(newFeeSessions)) || Number(newFeeSessions) <= 0)
+    ) {
+      setToast({ type: "error", message: "Sessions must be a positive number (or leave blank)." });
+      return;
+    }
+
     setSavingFee(true);
+    const feePayload = {
+      add: cleanName,
+      fee: numFee,
+      billing_type: newFeeBillingType,
+      sessions: parsedSessions && parsedSessions > 0 ? parsedSessions : null,
+    };
     const res = editingFeeId
-      ? await updateSOAFee(editingFeeId, { add: cleanName, fee: numFee })
-      : await createSOAFee({ add: cleanName, fee: numFee });
+      ? await updateSOAFee(editingFeeId, feePayload)
+      : await createSOAFee(feePayload);
     setSavingFee(false);
 
     if (res.ok) {
       const wasEditing = Boolean(editingFeeId);
       setNewFeeName("");
       setNewFeeAmount("");
+      setNewFeeBillingType("fixed");
+      setNewFeeSessions("");
       setEditingFeeId(null);
       setToast({
         type: "success",
@@ -689,6 +725,132 @@ export default function SOAManager({
     }
   }
 
+  function startEditSOAItem(item: SOAItemRecord) {
+    setAddChargeOpen(false);
+    setEditingItemId(item.item_id);
+    setEditingItemName(item.description);
+    setEditingItemAmount(String(item.amount));
+  }
+
+  async function handleSaveEditedSOAItem(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedSOA || editingItemId === null) return;
+    const cleanName = editingItemName.trim();
+    const numAmount = Number(editingItemAmount);
+    if (!cleanName || editingItemAmount.trim() === "" || Number.isNaN(numAmount) || numAmount < 0) {
+      setToast({ type: "error", message: "Enter a valid charge name and amount." });
+      return;
+    }
+
+    const updatedItems = selectedSOA.items.map((it) =>
+      it.item_id === editingItemId
+        ? {
+            fee_type_id: it.fee_type_id,
+            fee_type: it.fee_type,
+            tournament_id: it.tournament_id,
+            description: cleanName,
+            amount: numAmount,
+          }
+        : {
+            fee_type_id: it.fee_type_id,
+            fee_type: it.fee_type,
+            tournament_id: it.tournament_id,
+            description: it.description,
+            amount: it.amount,
+          }
+    );
+
+    setSavingItemEdit(true);
+    const res = await updateSOA(selectedSOA.soa_id, {
+      billing_period: selectedSOA.billing_period,
+      due_date: selectedSOA.due_date,
+      notes: selectedSOA.notes,
+      send_email: true,
+      items: updatedItems,
+    });
+    setSavingItemEdit(false);
+
+    if (res.ok) {
+      setEditingItemId(null);
+      setEditingItemName("");
+      setEditingItemAmount("");
+      const sentCount = Number(res.data?.email_recipients_sent ?? 0);
+      setToast({
+        type: "success",
+        message:
+          res.message ||
+          `Updated charge "${cleanName}" (${formatPeso(numAmount)})${
+            sentCount > 0 ? ` — revised SOA emailed to ${sentCount} parent(s).` : "."
+          }`,
+      });
+      const latest = await loadAll();
+      const refreshed = latest?.soas.find((s) => s.soa_id === selectedSOA.soa_id);
+      if (refreshed) {
+        setPayAmount(refreshed.balance > 0 ? String(refreshed.balance) : "");
+      }
+      if (onDataChanged) onDataChanged();
+    } else {
+      setToast({ type: "error", message: res.message || "Failed to update charge." });
+    }
+  }
+
+  async function confirmDeleteSOAItem() {
+    if (!selectedSOA || !deletingItem) return;
+    if (selectedSOA.items.length <= 1) {
+      setDeletingItem(null);
+      setToast({
+        type: "error",
+        message: "An SOA must have at least 1 charge. Edit this item or delete the whole SOA.",
+      });
+      return;
+    }
+
+    const remainingItems = selectedSOA.items
+      .filter((it) => it.item_id !== deletingItem.item_id)
+      .map((it) => ({
+        fee_type_id: it.fee_type_id,
+        fee_type: it.fee_type,
+        tournament_id: it.tournament_id,
+        description: it.description,
+        amount: it.amount,
+      }));
+
+    setDeletingItemBusy(true);
+    const res = await updateSOA(selectedSOA.soa_id, {
+      billing_period: selectedSOA.billing_period,
+      due_date: selectedSOA.due_date,
+      notes: selectedSOA.notes,
+      send_email: true,
+      items: remainingItems,
+    });
+    setDeletingItemBusy(false);
+
+    if (res.ok) {
+      const removed = deletingItem;
+      setDeletingItem(null);
+      if (editingItemId === removed.item_id) {
+        setEditingItemId(null);
+      }
+      const sentCount = Number(res.data?.email_recipients_sent ?? 0);
+      setToast({
+        type: "success",
+        message:
+          res.message ||
+          `Removed "${removed.description}" (${formatPeso(removed.amount)})${
+            sentCount > 0 ? ` — revised SOA emailed to ${sentCount} parent(s).` : "."
+          }`,
+      });
+      const latest = await loadAll();
+      const refreshed = latest?.soas.find((s) => s.soa_id === selectedSOA.soa_id);
+      if (refreshed) {
+        setPayAmount(refreshed.balance > 0 ? String(refreshed.balance) : "");
+      }
+      if (onDataChanged) onDataChanged();
+    } else {
+      setToast({ type: "error", message: res.message || "Failed to remove charge." });
+    }
+  }
+
   function openDetailModal(soa: SOARecord) {
     setSelectedSOA(soa);
     setPayAmount(soa.balance > 0 ? String(soa.balance) : "");
@@ -697,6 +859,10 @@ export default function SOAManager({
     setAddChargeOpen(false);
     setExtraItemName("");
     setExtraItemFee("");
+    setEditingItemId(null);
+    setEditingItemName("");
+    setEditingItemAmount("");
+    setDeletingItem(null);
   }
 
   async function handleSubmitPayment(e: FormEvent) {
@@ -857,6 +1023,7 @@ export default function SOAManager({
       (sum, s) => sum + s.payments.filter((p) => !p.is_verified).length,
       0
     );
+    const unsentCount = allSOAs.filter((s) => !s.is_emailed).length;
     const collectionRate = totalBilled > 0 ? Math.min(100, Math.round((totalPaid / totalBilled) * 100)) : 0;
     return {
       totalBilled,
@@ -864,10 +1031,29 @@ export default function SOAManager({
       totalBalance,
       pendingCount,
       overdueCount,
+      unsentCount,
       unverifiedPayments,
       collectionRate,
     };
   }, [soaData, allSOAs]);
+
+  async function handleSendUnsentSOAEmails() {
+    setSendingBulkEmails(true);
+    const res = await sendBulkSOAEmails({ only_unsent: true });
+    setSendingBulkEmails(false);
+    if (res.ok) {
+      setToast({
+        type: "success",
+        message: res.data?.message || res.message || "Sent unsent SOA emails.",
+      });
+      await loadAll();
+    } else {
+      setToast({
+        type: "error",
+        message: res.message || "Failed to send unsent SOA emails.",
+      });
+    }
+  }
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -903,6 +1089,19 @@ export default function SOAManager({
 
           {canManage && (
             <div className="flex flex-wrap items-center gap-2">
+              {kpi.unsentCount > 0 && (
+                <button
+                  type="button"
+                  disabled={sendingBulkEmails}
+                  onClick={() => void handleSendUnsentSOAEmails()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3.5 py-2.5 text-xs font-bold text-emerald-100 transition hover:bg-emerald-500/35 disabled:opacity-50"
+                >
+                  <MailIcon className="h-4 w-4 text-emerald-300" />
+                  {sendingBulkEmails
+                    ? "Sending..."
+                    : `Send SOA Emails (${kpi.unsentCount})`}
+                </button>
+              )}
               {kpi.overdueCount > 0 && (
                 <button
                   type="button"
@@ -914,6 +1113,14 @@ export default function SOAManager({
                   {sendingReminders ? "Sending..." : `Email Overdue (${kpi.overdueCount})`}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setAutoGenOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300/50 bg-sky-500/20 px-3.5 py-2.5 text-xs font-bold text-sky-100 transition hover:bg-sky-500/35"
+              >
+                <ReceiptIcon className="h-4 w-4 text-sky-300" />
+                Auto-Generate SOA
+              </button>
               <button
                 type="button"
                 onClick={() => openCreateModal()}
@@ -1422,6 +1629,15 @@ export default function SOAManager({
                                     >
                                       {soa.status}
                                     </span>
+                                    {canManage && (
+                                      <span
+                                        className={`text-[10px] font-semibold ${
+                                          soa.is_emailed ? "text-emerald-300/90" : "text-amber-300/90"
+                                        }`}
+                                      >
+                                        {soa.is_emailed ? "✓ Emailed" : "• Not emailed"}
+                                      </span>
+                                    )}
                                     {unverifiedCount > 0 && (
                                       <span className="text-[10px] font-semibold text-sky-300">
                                         {unverifiedCount} to verify
@@ -1618,6 +1834,72 @@ export default function SOAManager({
                 />
               </div>
 
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-blue-200">
+                    Billing Mode
+                  </label>
+                  <CustomSelect
+                    ariaLabel="Club fee billing mode"
+                    size="sm"
+                    value={newFeeBillingType}
+                    onChange={(val) => {
+                      const nextType = val as SOAFeeBillingType;
+                      setNewFeeBillingType(nextType);
+                      if (nextType !== "bundle") setNewFeeSessions("");
+                    }}
+                    className="w-full"
+                    options={[
+                      {
+                        value: "fixed",
+                        label: "Fixed Club Fee",
+                        sublabel: "One-off / reusable item (e.g. Jersey / ID)",
+                      },
+                      {
+                        value: "bundle",
+                        label: "Session Bundle (Fixed Price)",
+                        sublabel: "Fixed monthly bundle price per player",
+                      },
+                      {
+                        value: "per_session",
+                        label: "Per-Session Rate",
+                        sublabel: "Rate × Attended sessions (Present + Late)",
+                      },
+                    ]}
+                  />
+                </div>
+
+                {newFeeBillingType === "bundle" && (
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold text-blue-200">
+                      Sessions <span className="font-normal text-blue-300/70">(Optional)</span>
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={newFeeSessions}
+                      onChange={(e) => setNewFeeSessions(e.target.value)}
+                      placeholder="e.g. 8 (fixed price)"
+                      className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2.5 text-xs font-bold text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {newFeeBillingType === "bundle" && (
+                <p className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-100">
+                  Players who avail this bundle are always billed the <strong>fixed price</strong>{" "}
+                  during Auto-Generate SOA (even if they attend extra sessions).
+                </p>
+              )}
+              {newFeeBillingType === "per_session" && (
+                <p className="rounded-xl border border-sky-400/25 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-100">
+                  Used automatically for players without a bundle:{" "}
+                  <strong>Attended (Present + Late) × Amount</strong> (e.g. 5 × ₱500 = ₱2,500).
+                </p>
+              )}
+
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 {editingFeeId && (
                   <button
@@ -1626,6 +1908,8 @@ export default function SOAManager({
                       setEditingFeeId(null);
                       setNewFeeName("");
                       setNewFeeAmount("");
+                      setNewFeeBillingType("fixed");
+                      setNewFeeSessions("");
                     }}
                     className="rounded-xl border border-blue-400/25 px-4 py-2 text-xs font-semibold text-blue-200 hover:bg-white/5"
                   >
@@ -1682,9 +1966,29 @@ export default function SOAManager({
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-white">{f.name}</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate text-sm font-bold text-white">{f.name}</p>
+                            {f.billing_type === "bundle" ? (
+                              <span className="rounded-full border border-emerald-400/45 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                                {f.sessions ? `Bundle • ${f.sessions} sessions` : "Bundle • Fixed"}
+                              </span>
+                            ) : f.billing_type === "per_session" ? (
+                              <span className="rounded-full border border-sky-400/45 bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200">
+                                Per Session
+                              </span>
+                            ) : (
+                              <span className="rounded-full border border-blue-400/30 bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-200">
+                                Fixed Fee
+                              </span>
+                            )}
+                          </div>
                           <p className="mt-1 font-mono text-base font-extrabold text-emerald-300">
                             {formatPeso(f.fee)}
+                            {f.billing_type === "per_session" && (
+                              <span className="ml-1 font-sans text-[11px] font-semibold text-sky-200">
+                                / session
+                              </span>
+                            )}
                           </p>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
@@ -1694,6 +1998,8 @@ export default function SOAManager({
                               setEditingFeeId(f.fee_id);
                               setNewFeeName(f.name);
                               setNewFeeAmount(String(f.fee));
+                              setNewFeeBillingType(f.billing_type || "fixed");
+                              setNewFeeSessions(f.sessions ? String(f.sessions) : "");
                             }}
                             title={`Edit ${f.name}`}
                             aria-label={`Edit ${f.name}`}
@@ -2324,23 +2630,103 @@ export default function SOAManager({
                   {selectedSOA.items.length === 0 ? (
                     <p className="py-2 text-blue-200/65">No line items recorded.</p>
                   ) : (
-                    selectedSOA.items.map((it) => (
-                      <div key={it.item_id} className="flex items-center justify-between gap-3 py-2">
-                        <div>
-                          <p className="font-semibold text-white">{it.description}</p>
-                          {it.fee_type && it.fee_type !== "Fee" && (
-                            <p className="text-[10.5px] text-blue-200/70">{it.fee_type}</p>
-                          )}
-                        </div>
-                        <span
-                          className={`font-mono font-bold ${
-                            it.amount === 0 ? "text-amber-200" : "text-white"
-                          }`}
+                    selectedSOA.items.map((it) => {
+                      const isEditingThis = canManage && editingItemId === it.item_id;
+                      if (isEditingThis) {
+                        return (
+                          <form
+                            key={it.item_id}
+                            onSubmit={handleSaveEditedSOAItem}
+                            className="my-1.5 space-y-2 rounded-xl border border-sky-400/45 bg-[#06184a]/90 p-2.5"
+                          >
+                            <div className="grid grid-cols-12 gap-2">
+                              <input
+                                type="text"
+                                required
+                                value={editingItemName}
+                                onChange={(e) => setEditingItemName(e.target.value)}
+                                placeholder="Charge name"
+                                className="col-span-12 rounded-lg border border-blue-400/30 bg-[#040f30] px-2.5 py-1.5 text-xs text-white focus:border-sky-400 focus:outline-none sm:col-span-8"
+                              />
+                              <input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                required
+                                value={editingItemAmount}
+                                onChange={(e) => setEditingItemAmount(e.target.value)}
+                                placeholder="0.00"
+                                className="col-span-12 rounded-lg border border-blue-400/30 bg-[#040f30] px-2.5 py-1.5 text-right text-xs font-bold text-white focus:border-sky-400 focus:outline-none sm:col-span-4"
+                              />
+                            </div>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingItemId(null)}
+                                className="rounded-lg border border-blue-400/25 px-2.5 py-1 text-[11px] font-semibold text-blue-200 hover:bg-white/5"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={savingItemEdit}
+                                className="rounded-lg bg-gradient-to-r from-blue-600 to-sky-500 px-3 py-1 text-[11px] font-bold text-white disabled:opacity-50"
+                              >
+                                {savingItemEdit ? "Saving..." : "Save Change"}
+                              </button>
+                            </div>
+                          </form>
+                        );
+                      }
+                      return (
+                        <div
+                          key={it.item_id}
+                          className="flex items-center justify-between gap-2.5 py-2"
                         >
-                          {it.amount === 0 ? "₱0.00 (Waived)" : formatPeso(it.amount)}
-                        </span>
-                      </div>
-                    ))
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-white">{it.description}</p>
+                            {it.fee_type && it.fee_type !== "Fee" && (
+                              <p className="text-[10.5px] text-blue-200/70">{it.fee_type}</p>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span
+                              className={`font-mono font-bold ${
+                                it.amount === 0 ? "text-amber-200" : "text-white"
+                              }`}
+                            >
+                              {it.amount === 0 ? "₱0.00 (Waived)" : formatPeso(it.amount)}
+                            </span>
+                            {canManage && (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditSOAItem(it)}
+                                  title={`Edit ${it.description}`}
+                                  aria-label={`Edit ${it.description}`}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md border border-sky-400/30 bg-sky-500/10 text-sky-200 transition hover:bg-sky-500/30 hover:text-white"
+                                >
+                                  <EditIcon className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingItem(it)}
+                                  title={
+                                    selectedSOA.items.length <= 1
+                                      ? "Edit this item or delete the whole SOA"
+                                      : `Remove ${it.description}`
+                                  }
+                                  aria-label={`Remove ${it.description}`}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md border border-rose-400/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/30 hover:text-white"
+                                >
+                                  <TrashIcon className="h-3 w-3" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
                   )}
                 </div>
 
@@ -2578,6 +2964,33 @@ export default function SOAManager({
         busy={deletingBusy}
         onCancel={() => setDeletingSOA(null)}
         onConfirm={() => void confirmDeleteSOA()}
+      />
+
+      {/* ==================== DELETE SOA ITEM CONFIRMATION ==================== */}
+      <ConfirmModal
+        open={Boolean(deletingItem)}
+        title="Remove Charge from SOA?"
+        message={
+          deletingItem && selectedSOA
+            ? `Remove "${deletingItem.description}" (${formatPeso(deletingItem.amount)}) from ${selectedSOA.soa_number}? Total Billed, Balance Due, and Status will automatically update and send a Revised SOA email to the parent.`
+            : ""
+        }
+        confirmLabel="Remove Charge"
+        busy={deletingItemBusy}
+        onCancel={() => setDeletingItem(null)}
+        onConfirm={() => void confirmDeleteSOAItem()}
+      />
+
+      {/* ==================== AUTO-GENERATE SOA MODAL ==================== */}
+      <AutoGenerateSOAModal
+        open={autoGenOpen}
+        onClose={() => setAutoGenOpen(false)}
+        onGenerated={(msg) => {
+          setActiveTab("statements");
+          setToast({ type: "success", message: msg });
+          void loadAll();
+          if (onDataChanged) onDataChanged();
+        }}
       />
 
       {/* ==================== DELETE CLUB FEE CONFIRMATION ==================== */}
