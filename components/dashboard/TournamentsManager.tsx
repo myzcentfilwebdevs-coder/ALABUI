@@ -290,8 +290,12 @@ const OPPONENT_PALETTES = [
   { top: "#a855f7", bot: "#581c87", ring: "#d8b4fe" },
 ] as const;
 
+function isAlabTeamName(name: string): boolean {
+  return /\balab\b/i.test(name);
+}
+
 function TeamCrest({ name, size = "md" }: { name: string; size?: "sm" | "md" }) {
-  const isAlab = /\balab\b/i.test(name);
+  const isAlab = isAlabTeamName(name);
   const dim = size === "sm" ? "h-6 w-6" : "h-7 w-7";
 
   if (isAlab) {
@@ -366,6 +370,7 @@ export default function TournamentsManager({
   const [selectedCat, setSelectedCat] = useState<string>("all");
   const [matchSearch, setMatchSearch] = useState<string>("");
   const [matchStatusFilter, setMatchStatusFilter] = useState<string>("all");
+  const [onlyAlabMatches, setOnlyAlabMatches] = useState<boolean>(false);
   const [expandedCats, setExpandedCats] = useState<Set<string>>(new Set(["U-8", "U-10"]));
 
   // Club players & parent's children IDs
@@ -1107,6 +1112,10 @@ export default function TournamentsManager({
     return detail.matches
       .filter((m) => {
         if (selectedCat !== "all" && m.age_category !== selectedCat) return false;
+        if (onlyAlabMatches) {
+          const homeName = m.home_team || `ALAB FC ${m.age_category}`.trim();
+          if (!isAlabTeamName(homeName) && !isAlabTeamName(m.opponent)) return false;
+        }
         if (matchStatusFilter !== "all") {
           const st = m.status.toLowerCase();
           if (matchStatusFilter === "upcoming" && !/scheduled|upcoming/.test(st)) return false;
@@ -1124,7 +1133,16 @@ export default function TournamentsManager({
         );
       })
       .sort((a, b) => `${a.match_date} ${a.match_time}`.localeCompare(`${b.match_date} ${b.match_time}`));
-  }, [detail, selectedCat, matchStatusFilter, matchSearch]);
+  }, [detail, selectedCat, onlyAlabMatches, matchStatusFilter, matchSearch]);
+
+  const totalAlabMatchesInScope = useMemo(() => {
+    if (!detail) return 0;
+    return detail.matches.filter((m) => {
+      if (selectedCat !== "all" && m.age_category !== selectedCat) return false;
+      const homeName = m.home_team || `ALAB FC ${m.age_category}`.trim();
+      return isAlabTeamName(homeName) || isAlabTeamName(m.opponent);
+    }).length;
+  }, [detail, selectedCat]);
 
   const categoryAccordionList = useMemo(() => {
     const catsToShow =
@@ -1289,7 +1307,8 @@ export default function TournamentsManager({
     return list.slice(0, 4);
   }, [detail]);
 
-  const isSearchingMatches = matchSearch.trim().length > 0 || matchStatusFilter !== "all";
+  const isSearchingMatches =
+    matchSearch.trim().length > 0 || matchStatusFilter !== "all" || onlyAlabMatches;
 
   return (
     <div className="w-full min-w-0 max-w-full space-y-4 overflow-x-clip">
@@ -1537,7 +1556,7 @@ export default function TournamentsManager({
                 ))}
               </div>
 
-              {/* Search + Filter + Refresh */}
+              {/* Search + ALAB Only + Filter + Refresh */}
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative w-full sm:w-52 sm:flex-none">
                   <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-300/65" />
@@ -1549,6 +1568,24 @@ export default function TournamentsManager({
                     className="w-full rounded-xl border border-blue-400/25 bg-[#05133a]/90 py-2 pl-8 pr-3 text-xs text-white placeholder:text-blue-200/50 focus:border-sky-400 focus:outline-none"
                   />
                 </div>
+
+                {activeTab === "schedule" && detail.matches.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyAlabMatches((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      onlyAlabMatches
+                        ? "border-amber-300/80 bg-gradient-to-r from-amber-500/35 to-yellow-500/25 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.4)]"
+                        : "border-amber-400/35 bg-amber-500/10 text-amber-200 hover:border-amber-300/70 hover:bg-amber-500/20"
+                    }`}
+                  >
+                    <span>★</span>
+                    <span>ALAB Only</span>
+                    <span className="rounded-full bg-amber-400/25 px-1.5 py-0.2 text-[10px] font-extrabold text-amber-100">
+                      {totalAlabMatchesInScope}
+                    </span>
+                  </button>
+                )}
 
                 <CustomSelect
                   ariaLabel="Filter match status"
@@ -1671,6 +1708,10 @@ export default function TournamentsManager({
                       {categoryAccordionList.map(([cat, matches]) => {
                         const isOpen =
                           selectedCat !== "all" || isSearchingMatches || expandedCats.has(cat);
+                        const alabCountInCat = matches.filter((m) => {
+                          const h = m.home_team || `ALAB FC ${m.age_category}`.trim();
+                          return isAlabTeamName(h) || isAlabTeamName(m.opponent);
+                        }).length;
                         return (
                           <div
                             key={cat}
@@ -1693,7 +1734,12 @@ export default function TournamentsManager({
                                 </span>
                               </div>
 
-                              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+                              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                                {alabCountInCat > 0 && (
+                                  <span className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-extrabold text-amber-200 sm:text-[11px]">
+                                    ★ {alabCountInCat} ALAB
+                                  </span>
+                                )}
                                 <span className="rounded-lg border border-sky-400/35 bg-blue-600/30 px-2 py-0.5 text-[10.5px] font-bold text-sky-200 sm:px-2.5 sm:text-[11px]">
                                   {matches.length} {matches.length === 1 ? "Match" : "Matches"}
                                 </span>
@@ -1730,19 +1776,30 @@ export default function TournamentsManager({
                                       match.alab_score !== null && match.opponent_score !== null;
                                     const homeLabel =
                                       match.home_team || `ALAB FC ${match.age_category}`.trim();
+                                    const homeIsAlab = isAlabTeamName(homeLabel);
+                                    const oppIsAlab = isAlabTeamName(match.opponent);
+                                    const isAlabMatch = homeIsAlab || oppIsAlab;
 
                                     return (
                                       <div
                                         key={match.id}
-                                        className="space-y-2.5 px-3 py-3 transition hover:bg-blue-600/10 sm:px-4 sm:py-3.5"
+                                        className={`space-y-2.5 px-3 py-3 transition sm:px-4 sm:py-3.5 ${
+                                          isAlabMatch
+                                            ? "border-l-4 border-l-amber-400 bg-gradient-to-r from-amber-500/[0.16] via-sky-500/[0.10] to-blue-950/20 shadow-[inset_0_1px_0_rgba(251,191,36,0.22)] hover:from-amber-500/[0.22]"
+                                            : "opacity-85 hover:bg-blue-600/10 hover:opacity-100"
+                                        }`}
                                       >
-                                        {/* Row 1: Full-Width Matchup (Never Truncates or Overflows Team Names!) */}
+                                        {/* Row 1: Full-Width Matchup (ALAB FC brightly highlighted!) */}
                                         <div className="flex min-w-0 flex-col items-stretch justify-between gap-2 sm:flex-row sm:items-center sm:gap-4">
                                           <div className="flex min-w-0 flex-1 items-center gap-2 sm:justify-end sm:gap-2.5 sm:text-right">
                                             <TeamCrest name={homeLabel} />
                                             <span
                                               title={homeLabel}
-                                              className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs font-bold leading-snug text-white sm:flex-none sm:text-sm"
+                                              className={`min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs leading-snug sm:flex-none sm:text-sm ${
+                                                homeIsAlab
+                                                  ? "font-extrabold text-amber-200 drop-shadow-[0_0_8px_rgba(251,191,36,0.35)]"
+                                                  : "font-bold text-white"
+                                              }`}
                                             >
                                               {homeLabel}
                                             </span>
@@ -1750,11 +1807,23 @@ export default function TournamentsManager({
 
                                           <div className="flex shrink-0 items-center justify-center">
                                             {hasScore ? (
-                                              <span className="rounded-lg border border-sky-400/50 bg-blue-700/70 px-3 py-0.5 font-mono text-xs font-extrabold text-white shadow-[0_0_12px_rgba(56,189,248,0.45)]">
+                                              <span
+                                                className={`rounded-lg border px-3 py-0.5 font-mono text-xs font-extrabold text-white ${
+                                                  isAlabMatch
+                                                    ? "border-amber-300/70 bg-amber-500/30 shadow-[0_0_14px_rgba(251,191,36,0.4)]"
+                                                    : "border-sky-400/50 bg-blue-700/70 shadow-[0_0_12px_rgba(56,189,248,0.45)]"
+                                                }`}
+                                              >
                                                 {match.alab_score} - {match.opponent_score}
                                               </span>
                                             ) : (
-                                              <span className="rounded-md border border-blue-400/25 bg-blue-950/80 px-2.5 py-0.5 text-[10.5px] font-extrabold uppercase tracking-wider text-sky-200 sm:text-[11px]">
+                                              <span
+                                                className={`rounded-md border px-2.5 py-0.5 text-[10.5px] font-extrabold uppercase tracking-wider sm:text-[11px] ${
+                                                  isAlabMatch
+                                                    ? "border-amber-400/55 bg-amber-500/20 text-amber-200"
+                                                    : "border-blue-400/25 bg-blue-950/80 text-sky-200"
+                                                }`}
+                                              >
                                                 VS
                                               </span>
                                             )}
@@ -1764,7 +1833,11 @@ export default function TournamentsManager({
                                             <TeamCrest name={match.opponent} />
                                             <span
                                               title={match.opponent}
-                                              className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs font-bold leading-snug text-blue-100 sm:flex-none sm:text-sm"
+                                              className={`min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs leading-snug sm:flex-none sm:text-sm ${
+                                                oppIsAlab
+                                                  ? "font-extrabold text-amber-200 drop-shadow-[0_0_8px_rgba(251,191,36,0.35)]"
+                                                  : "font-bold text-blue-100"
+                                              }`}
                                             >
                                               {match.opponent}
                                             </span>
@@ -1772,8 +1845,17 @@ export default function TournamentsManager({
                                         </div>
 
                                         {/* Row 2: Date, Game Label, Time, Pitch, Status & Actions */}
-                                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-400/10 pt-2 text-xs">
+                                        <div
+                                          className={`flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs ${
+                                            isAlabMatch ? "border-amber-400/20" : "border-blue-400/10"
+                                          }`}
+                                        >
                                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-blue-200/85">
+                                            {isAlabMatch && (
+                                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-amber-500/25 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.3)]">
+                                                ★ ALAB Match
+                                              </span>
+                                            )}
                                             <span className="inline-flex items-center gap-1 font-bold text-white">
                                               <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
                                               {dt.monthDay}
@@ -1987,7 +2069,9 @@ export default function TournamentsManager({
                                   <tr
                                     key={row.team}
                                     className={`transition hover:bg-blue-600/15 ${
-                                      isAlab ? "bg-sky-500/[0.08]" : ""
+                                      isAlab
+                                        ? "border-l-4 border-l-amber-400 bg-amber-500/[0.14]"
+                                        : ""
                                     }`}
                                   >
                                     <td className="px-3 py-3 text-center">
@@ -2002,7 +2086,7 @@ export default function TournamentsManager({
                                         <TeamCrest name={row.team} size="sm" />
                                         <span
                                           className={`font-bold ${
-                                            isAlab ? "text-sky-200" : "text-white"
+                                            isAlab ? "font-extrabold text-amber-200" : "text-white"
                                           }`}
                                         >
                                           {row.team}
@@ -2204,12 +2288,25 @@ export default function TournamentsManager({
                     </p>
                   ) : (
                     <div className="space-y-2.5">
-                      {completedResults.map((m) => (
+                      {completedResults.map((m) => {
+                        const homeIsAlab = isAlabTeamName(m.home_team);
+                        const oppIsAlab = isAlabTeamName(m.opponent);
+                        const isAlabResult = homeIsAlab || oppIsAlab;
+                        return (
                         <div
                           key={m.id}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-400/20 bg-[#040f30]/80 px-4 py-3"
+                          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
+                            isAlabResult
+                              ? "border-amber-400/50 border-l-4 border-l-amber-400 bg-gradient-to-r from-amber-500/[0.15] via-sky-500/[0.08] to-[#040f30]/85"
+                              : "border-blue-400/20 bg-[#040f30]/80"
+                          }`}
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isAlabResult && (
+                              <span className="rounded-full border border-amber-400/60 bg-amber-500/25 px-2 py-0.5 text-[10px] font-extrabold text-amber-200">
+                                ★ ALAB
+                              </span>
+                            )}
                             <span
                               className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${categoryBadgeStyle(m.age_category)}`}
                             >
@@ -2221,20 +2318,29 @@ export default function TournamentsManager({
                           </div>
 
                           <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
-                            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-white sm:text-sm">
+                            <span
+                              className={`inline-flex min-w-0 items-center gap-1.5 text-xs sm:text-sm ${
+                                homeIsAlab ? "font-extrabold text-amber-200" : "font-bold text-white"
+                              }`}
+                            >
                               <TeamCrest name={m.home_team} size="sm" />
                               <span className="break-words [overflow-wrap:anywhere]">{m.home_team}</span>
                             </span>
                             <span className="shrink-0 rounded-lg border border-sky-400/50 bg-blue-600/60 px-2.5 py-0.5 font-mono text-xs font-extrabold text-white sm:px-3 sm:text-sm">
                               {m.alab_score ?? 0} - {m.opponent_score ?? 0}
                             </span>
-                            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-bold text-blue-100 sm:text-sm">
+                            <span
+                              className={`inline-flex min-w-0 items-center gap-1.5 text-xs sm:text-sm ${
+                                oppIsAlab ? "font-extrabold text-amber-200" : "font-bold text-blue-100"
+                              }`}
+                            >
                               <TeamCrest name={m.opponent} size="sm" />
                               <span className="break-words [overflow-wrap:anywhere]">{m.opponent}</span>
                             </span>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
