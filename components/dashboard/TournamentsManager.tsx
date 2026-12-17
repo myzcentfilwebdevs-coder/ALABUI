@@ -404,6 +404,7 @@ export default function TournamentsManager({
 
   // Modals: Create / Edit Tournament
   const [tourModalOpen, setTourModalOpen] = useState<boolean>(false);
+  const [tourModalStep, setTourModalStep] = useState<1 | 2 | 3>(1);
   const [editingTournamentId, setEditingTournamentId] = useState<number | null>(null);
   const [tTitle, setTTitle] = useState<string>("");
   const [tDescription, setTDescription] = useState<string>("");
@@ -541,6 +542,7 @@ export default function TournamentsManager({
 
   async function openCreateTournamentModal() {
     setEditingTournamentId(null);
+    setTourModalStep(1);
     setTTitle("");
     setTDescription("Play Hard. Dream Big.");
     setTVenue("");
@@ -569,6 +571,7 @@ export default function TournamentsManager({
   function openEditTournamentModal(item: TournamentItem) {
     const parsedVenue = parseVenueLocation(item.venue);
     setEditingTournamentId(item.id);
+    setTourModalStep(1);
     setTTitle(item.title);
     setTDescription(item.description);
     setTVenue(parsedVenue.name === "TBA" ? "" : parsedVenue.name);
@@ -644,14 +647,17 @@ export default function TournamentsManager({
     setTModalError(null);
 
     if (!tTitle.trim()) {
+      setTourModalStep(1);
       setTModalError("Please enter a tournament title (e.g. Maximo Cup 2026).");
       return;
     }
     if (!tVenue.trim()) {
+      setTourModalStep(1);
       setTModalError("Please enter a venue.");
       return;
     }
     if (tCategories.length === 0) {
+      setTourModalStep(1);
       setTModalError("Select at least one age category.");
       return;
     }
@@ -660,6 +666,7 @@ export default function TournamentsManager({
     for (const row of tInitialMatches) {
       if (!row.opponent.trim() && !row.game_label.trim()) continue;
       if (!row.opponent.trim()) {
+        setTourModalStep(3);
         setTModalError(`Enter an opponent for ${row.age_category} ${row.game_label || "match"}.`);
         return;
       }
@@ -2820,449 +2827,732 @@ export default function TournamentsManager({
         </>
       )}
 
-      {/* ==================== MODAL 1: CREATE / EDIT TOURNAMENT ==================== */}
+      {/* ==================== MODAL 1: CREATE / EDIT TOURNAMENT (CLEAN 3-STEP GUIDED WIZARD) ==================== */}
       {tourModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4">
           <div
-            className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
-            onClick={() => setTourModalOpen(false)}
+            className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs"
+            onClick={() => !tSaving && setTourModalOpen(false)}
           />
-          <div className="dash-card relative z-10 flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-sky-400/35 shadow-2xl">
-            <div className="flex shrink-0 items-center justify-between border-b border-blue-400/20 bg-gradient-to-r from-[#0a2368] to-[#07184a] px-5 py-4">
-              <div className="flex items-center gap-3">
-                <TeamCrest name="ALAB FC" />
-                <div>
-                  <h3 className="text-base font-bold text-white">
-                    {editingTournamentId ? "Edit Tournament" : "Create Tournament"}
-                  </h3>
-                  <p className="text-xs text-blue-200/75">
-                    ALAB FC logo is automatically applied to every saved match.
-                  </p>
+          <div className="dash-card relative z-10 flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-sky-400/35 shadow-[0_24px_70px_-14px_rgba(37,99,235,0.55)]">
+            {/* Sticky Header */}
+            <div className="shrink-0 border-b border-blue-400/20 bg-gradient-to-r from-[#0a2368] via-[#07194e] to-[#05143f] px-4 py-3.5 sm:px-5 sm:py-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <TeamCrest name="ALAB FC" />
+                  <div className="min-w-0">
+                    <h3 className="truncate text-base font-extrabold text-white">
+                      {editingTournamentId ? "Edit Tournament" : "Create New Tournament"}
+                    </h3>
+                    <p className="text-[11.5px] text-blue-200/75">
+                      {editingTournamentId
+                        ? "Update tournament details, venue pin, dates, and divisions."
+                        : tourModalStep === 1
+                        ? "Step 1 of 3 — Enter tournament info, dates, and divisions."
+                        : tourModalStep === 2
+                        ? "Step 2 of 3 — Select players in the official lineup (optional)."
+                        : "Step 3 of 3 — Add opening games or finish right away (optional)."}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTourModalOpen(false)}
-                aria-label="Close modal"
-                className="rounded-lg p-1.5 text-blue-200 hover:bg-white/10 hover:text-white"
-              >
-                <CloseIcon className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form
-              method="post"
-              onSubmit={handleSaveTournament}
-              className="sidebar-scroll flex-1 space-y-4 overflow-y-auto p-4 sm:p-5"
-            >
-              {tModalError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-400/45 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
+                <button
+                  type="button"
+                  disabled={tSaving}
+                  onClick={() => setTourModalOpen(false)}
+                  aria-label="Close modal"
+                  className="shrink-0 rounded-lg p-1.5 text-blue-200 hover:bg-white/10 hover:text-white disabled:opacity-50"
                 >
-                  {tModalError}
-                </div>
-              )}
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">
-                    Tournament Title
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={tTitle}
-                    onChange={(e) => setTTitle(e.target.value)}
-                    placeholder="e.g. Maximo Cup 2026"
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <label className="block text-xs font-semibold text-blue-200">Venue</label>
-                    {tVenueCoords && (
-                      <div className="flex items-center gap-1.5">
-                        <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                          Exact Pin Set
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setTVenueCoords(null)}
-                          className="text-[10px] font-semibold text-blue-300/75 hover:text-rose-300"
-                        >
-                          Clear
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                      type="text"
-                      required
-                      value={tVenue}
-                      onChange={(e) => setTVenue(e.target.value)}
-                      placeholder="e.g. Vermosa Sports Hub"
-                      className="min-w-0 flex-1 rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setVenueMapOpen(true)}
-                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-sky-400/45 bg-gradient-to-r from-blue-600/80 to-sky-500/80 px-3 py-2 text-xs font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.35)] transition hover:from-blue-500 hover:to-sky-400"
-                    >
-                      <MapPinIcon className="h-3.5 w-3.5" />
-                      {tVenueCoords ? "Edit Pin" : "Pin Map"}
-                    </button>
-                  </div>
-                  <p className="mt-1 text-[10.5px] text-blue-300/70">
-                    {tVenueCoords
-                      ? `Pinned at ${tVenueCoords.lat.toFixed(5)}, ${tVenueCoords.lng.toFixed(5)} — Parents can tap to auto-navigate.`
-                      : "Click Pin Map to pick the exact location so parents can tap & navigate."}
-                  </p>
-                </div>
+                  <CloseIcon className="h-5 w-5" />
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-200">
-                    <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
-                    Start Date
-                  </label>
-                  <CustomDatePicker
-                    ariaLabel="Tournament start date"
-                    size="sm"
-                    value={tStartDate}
-                    onChange={setTStartDate}
-                    placeholder="Start date..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-200">
-                    <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
-                    End Date
-                  </label>
-                  <CustomDatePicker
-                    ariaLabel="Tournament end date"
-                    size="sm"
-                    value={tEndDate}
-                    onChange={setTEndDate}
-                    placeholder="End date..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">Status</label>
-                  <CustomSelect
-                    ariaLabel="Tournament status"
-                    size="sm"
-                    value={tStatus}
-                    onChange={setTStatus}
-                    className="w-full"
-                    options={TOURNAMENT_STATUSES.map((st) => ({
-                      value: st,
-                      label: st,
-                    }))}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-blue-200">Fee (₱)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={tFee}
-                    onChange={(e) => setTFee(e.target.value)}
-                    className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Multi-select Age Categories */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between">
-                  <label className="text-xs font-semibold text-blue-200">
-                    Age Categories ({tCategories.length} selected)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTCategories(
-                        tCategories.length === ALL_CATEGORIES.length ? [] : [...ALL_CATEGORIES]
-                      )
-                    }
-                    className="text-[11px] font-semibold text-sky-300 hover:text-white"
-                  >
-                    {tCategories.length === ALL_CATEGORIES.length ? "Clear All" : "Select All"}
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {ALL_CATEGORIES.map((cat) => {
-                    const active = tCategories.includes(cat);
+              {/* Clean 3-Step Clickable Progress Tabs (Create mode only) */}
+              {!editingTournamentId && (
+                <div className="mt-3.5 grid grid-cols-3 gap-1.5 rounded-xl border border-blue-400/20 bg-[#040e2d]/85 p-1">
+                  {(
+                    [
+                      {
+                        step: 1 as const,
+                        title: "Details",
+                        badge: tCategories.length > 0 ? `${tCategories.length} div` : "Required",
+                      },
+                      {
+                        step: 2 as const,
+                        title: "Lineup",
+                        badge:
+                          activeSelectedLineupIds.length > 0
+                            ? `${activeSelectedLineupIds.length} picked`
+                            : "Optional",
+                      },
+                      {
+                        step: 3 as const,
+                        title: "Matches",
+                        badge:
+                          tInitialMatches.length > 0
+                            ? `${tInitialMatches.length} game${tInitialMatches.length === 1 ? "" : "s"}`
+                            : "Optional",
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const active = tourModalStep === item.step;
+                    const completed =
+                      (item.step === 1 &&
+                        Boolean(tTitle.trim() && tVenue.trim() && tCategories.length > 0) &&
+                        tourModalStep > 1) ||
+                      (item.step === 2 && activeSelectedLineupIds.length > 0 && tourModalStep > 2);
                     return (
                       <button
-                        key={cat}
+                        key={item.step}
                         type="button"
-                        onClick={() => toggleCategoryChip(cat)}
-                        className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                        onClick={() => {
+                          if (item.step > 1 && (!tTitle.trim() || !tVenue.trim() || tCategories.length === 0)) {
+                            setTModalError(
+                              !tTitle.trim()
+                                ? "Enter a tournament name first."
+                                : !tVenue.trim()
+                                ? "Enter a venue first."
+                                : "Select at least one age division first."
+                            );
+                            setTourModalStep(1);
+                            return;
+                          }
+                          setTModalError(null);
+                          setTourModalStep(item.step);
+                        }}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-left transition sm:justify-between sm:px-3 ${
                           active
-                            ? "border-sky-400 bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.45)]"
-                            : "border-blue-400/25 bg-[#040f30] text-blue-200 hover:border-sky-400/50 hover:text-white"
+                            ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_16px_rgba(56,189,248,0.45)]"
+                            : "text-blue-200/80 hover:bg-white/5 hover:text-white"
                         }`}
                       >
-                        {active ? `✓ ${cat}` : cat}
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold ${
+                              active
+                                ? "bg-white/25 text-white"
+                                : completed
+                                ? "bg-emerald-500/25 text-emerald-300"
+                                : "bg-blue-900/80 text-blue-200"
+                            }`}
+                          >
+                            {completed ? <CheckIcon className="h-3 w-3" /> : item.step}
+                          </span>
+                          <span className="truncate text-xs font-bold">{item.title}</span>
+                        </span>
+                        <span
+                          className={`hidden shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-bold sm:inline-block ${
+                            active
+                              ? "bg-white/20 text-white"
+                              : completed
+                              ? "bg-emerald-500/20 text-emerald-200"
+                              : "bg-blue-950/90 text-blue-300/75"
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-blue-200">
-                  Tagline / Description
-                </label>
-                <input
-                  type="text"
-                  value={tDescription}
-                  onChange={(e) => setTDescription(e.target.value)}
-                  placeholder="Play Hard. Dream Big."
-                  className="w-full rounded-xl border border-blue-400/25 bg-[#040f30] px-3.5 py-2 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
-                />
-              </div>
-
-              {!editingTournamentId && (
-                <div className="space-y-2.5 rounded-xl border border-blue-400/20 bg-[#030b24]/75 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-bold text-white">Initial Match Schedules (Optional)</p>
-                      <p className="text-[11px] text-blue-200/70">
-                        ALAB FC logo automatically appears beside each scheduled game.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTInitialMatches((prev) => [
-                          ...prev,
-                          makeBlankMatchRow(
-                            tCategories[0] || "U-8",
-                            tStartDate || todayISO,
-                            prev.length
-                          ),
-                        ])
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-1.5 text-[11px] font-bold text-sky-200 hover:bg-sky-500/30"
-                    >
-                      <PlusIcon className="h-3.5 w-3.5" />
-                      Add Game Row
-                    </button>
-                  </div>
-
-                  {tInitialMatches.map((row, idx) => (
-                    <MatchRowEditor
-                      key={row.key}
-                      row={row}
-                      categories={tCategories.length > 0 ? tCategories : [...ALL_CATEGORIES]}
-                      onChange={(patch) =>
-                        setTInitialMatches((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, ...patch } : r))
-                        )
-                      }
-                      onRemove={() =>
-                        setTInitialMatches((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                    />
-                  ))}
-                </div>
               )}
+            </div>
 
-              {!editingTournamentId && (
-                <div className="space-y-2.5 rounded-xl border border-sky-400/25 bg-[#030b24]/80 p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-bold text-white">
-                        Official Lineup by Selected Age Category ({activeSelectedLineupIds.length} selected)
-                      </p>
-                      <p className="text-[11px] text-blue-200/70">
-                        Only parents of players selected in this lineup will receive the tournament email.
-                      </p>
-                    </div>
-                    {visibleCreateLineupPlayers.length > 0 && (
-                      <div className="flex items-center gap-2 text-[11px] font-bold">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTLineupIds((prev) => {
-                              const next = new Set(prev);
-                              for (const p of visibleCreateLineupPlayers) next.add(p.player_user_id);
-                              return next;
-                            })
-                          }
-                          className="text-sky-300 hover:text-white"
-                        >
-                          Select All ({visibleCreateLineupPlayers.length})
-                        </button>
-                        {activeSelectedLineupIds.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setTLineupIds(new Set())}
-                            className="text-rose-300 hover:text-rose-200"
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                    )}
+            {/* Form Wrapper: Scrollable Content + Always-Visible Sticky Footer */}
+            <form
+              method="post"
+              onSubmit={handleSaveTournament}
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            >
+              <div className="sidebar-scroll flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+                {tModalError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-rose-400/45 bg-rose-500/15 px-3.5 py-2.5 text-xs font-semibold text-rose-200"
+                  >
+                    {tModalError}
                   </div>
+                )}
 
-                  {/* Category Filter Chips + Search */}
-                  {tCategories.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setTLineupCatTab("all")}
-                        className={`rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition ${
-                          tLineupCatTab === "all"
-                            ? "bg-blue-600 text-white"
-                            : "border border-blue-400/25 bg-[#040f30] text-blue-200/80 hover:text-white"
-                        }`}
-                      >
-                        All Selected ({eligibleCreateLineupPlayers.length})
-                      </button>
-                      {tCategories.map((cat) => {
-                        const cKey = cat.toLowerCase().replace(/[^a-z0-9]/g, "");
-                        const count = eligibleCreateLineupPlayers.filter(
-                          (p) => (p.age_category || "").toLowerCase().replace(/[^a-z0-9]/g, "") === cKey
-                        ).length;
-                        return (
+                {/* ==================== STEP 1: EVENT DETAILS (Always visible in Edit mode) ==================== */}
+                {(editingTournamentId || tourModalStep === 1) && (
+                  <div className="space-y-4">
+                    {/* Section Card A: Basic Info & Venue */}
+                    <div className="space-y-3.5 rounded-2xl border border-blue-400/20 bg-[#040f30]/80 p-3.5 sm:p-4">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-sky-300">
+                        Event Details
+                      </p>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-blue-100">
+                          Tournament Name <span className="text-rose-400">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={tTitle}
+                          onChange={(e) => {
+                            setTTitle(e.target.value);
+                            if (tModalError) setTModalError(null);
+                          }}
+                          placeholder="e.g. Pasiklaban Youth Cup 2026"
+                          className="w-full rounded-xl border border-blue-400/25 bg-[#06184a] px-3.5 py-2.5 text-sm font-semibold text-white placeholder:font-normal placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-blue-100">
+                            Venue / Location <span className="text-rose-400">*</span>
+                          </label>
+                          {tVenueCoords && (
+                            <div className="flex items-center gap-1.5">
+                              <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                                ✓ Map Pinned
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setTVenueCoords(null)}
+                                className="text-[10.5px] font-semibold text-blue-300/75 hover:text-rose-300"
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-col gap-2 sm:flex-row">
+                          <input
+                            type="text"
+                            required
+                            value={tVenue}
+                            onChange={(e) => {
+                              setTVenue(e.target.value);
+                              if (tModalError) setTModalError(null);
+                            }}
+                            placeholder="e.g. The Outlets at LIMA, Lipa"
+                            className="min-w-0 flex-1 rounded-xl border border-blue-400/25 bg-[#06184a] px-3.5 py-2.5 text-sm text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                          />
                           <button
-                            key={`lp-${cat}`}
                             type="button"
-                            onClick={() => setTLineupCatTab(cat)}
-                            className={`rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition ${
-                              tLineupCatTab === cat
-                                ? "bg-blue-600 text-white"
-                                : "border border-blue-400/25 bg-[#040f30] text-blue-200/80 hover:text-white"
-                            }`}
+                            onClick={() => setVenueMapOpen(true)}
+                            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-sky-400/50 bg-gradient-to-r from-blue-600/85 to-sky-500/85 px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_0_14px_rgba(56,189,248,0.35)] transition hover:from-blue-500 hover:to-sky-400"
                           >
-                            {cat} ({count})
+                            <MapPinIcon className="h-3.5 w-3.5" />
+                            {tVenueCoords ? "Edit Pin" : "Pin on Map"}
                           </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                        </div>
+                        <p className="mt-1 text-[10.5px] text-blue-200/65">
+                          {tVenueCoords
+                            ? `Pinned (${tVenueCoords.lat.toFixed(4)}, ${tVenueCoords.lng.toFixed(4)}) — parents can tap to open GPS navigation.`
+                            : "Optional: Pin on Map so parents can 1-tap navigate straight to the field."}
+                        </p>
+                      </div>
 
-                  {eligibleCreateLineupPlayers.length > 0 && (
-                    <div className="relative">
-                      <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-300/60" />
-                      <input
-                        type="search"
-                        value={tLineupSearch}
-                        onChange={(e) => setTLineupSearch(e.target.value)}
-                        placeholder="Search player name, position, or jersey #..."
-                        className="w-full rounded-lg border border-blue-400/25 bg-[#040f30] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
-                      />
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-blue-100">
+                          Tagline / Short Note{" "}
+                          <span className="font-normal text-blue-300/65">(Optional)</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={tDescription}
+                          onChange={(e) => setTDescription(e.target.value)}
+                          placeholder="Play Hard. Dream Big."
+                          className="w-full rounded-xl border border-blue-400/25 bg-[#06184a] px-3.5 py-2 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none sm:text-sm"
+                        />
+                      </div>
                     </div>
-                  )}
 
-                  {tLineupLoading ? (
-                    <p className="py-4 text-center text-xs text-blue-200/70">Loading club players...</p>
-                  ) : tCategories.length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-blue-400/25 py-4 text-center text-xs text-blue-200/70">
-                      Select at least one Age Category above to see players.
-                    </p>
-                  ) : visibleCreateLineupPlayers.length === 0 ? (
-                    <p className="rounded-lg border border-dashed border-blue-400/25 py-4 text-center text-xs text-blue-200/70">
-                      No players found in {tLineupCatTab === "all" ? tCategories.join(", ") : tLineupCatTab}.
-                    </p>
-                  ) : (
-                    <div className="grid max-h-48 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
-                      {visibleCreateLineupPlayers.map((p) => {
-                        const checked = tLineupIds.has(p.player_user_id);
-                        return (
-                          <label
-                            key={`crt-lp-${p.player_user_id}`}
-                            className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-xs transition ${
-                              checked
-                                ? "border-sky-400/75 bg-sky-500/20 text-white"
-                                : "border-blue-400/20 bg-[#040f30]/80 text-blue-100 hover:border-sky-400/45"
-                            }`}
+                    {/* Section Card B: Dates, Status, Fee & Divisions */}
+                    <div className="space-y-3.5 rounded-2xl border border-blue-400/20 bg-[#040f30]/80 p-3.5 sm:p-4">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-sky-300">
+                        Dates, Fee &amp; Divisions
+                      </p>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-100">
+                            <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
+                            Start Date
+                          </label>
+                          <CustomDatePicker
+                            ariaLabel="Tournament start date"
+                            size="sm"
+                            value={tStartDate}
+                            onChange={(nextStart) => {
+                              setTStartDate(nextStart);
+                              if (!tEndDate || tEndDate < nextStart) setTEndDate(nextStart);
+                            }}
+                            placeholder="Start date..."
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-blue-100">
+                            <CalendarIcon className="h-3.5 w-3.5 text-sky-400" />
+                            End Date
+                          </label>
+                          <CustomDatePicker
+                            ariaLabel="Tournament end date"
+                            size="sm"
+                            value={tEndDate}
+                            onChange={setTEndDate}
+                            placeholder="End date..."
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-blue-100">
+                            Status
+                          </label>
+                          <CustomSelect
+                            ariaLabel="Tournament status"
+                            size="sm"
+                            value={tStatus}
+                            onChange={setTStatus}
+                            className="w-full"
+                            options={TOURNAMENT_STATUSES.map((st) => ({
+                              value: st,
+                              label: st,
+                            }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-blue-100">
+                            Registration Fee (₱)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={tFee}
+                            onChange={(e) => setTFee(e.target.value)}
+                            placeholder="0 (Free)"
+                            className="w-full rounded-xl border border-blue-400/25 bg-[#06184a] px-3 py-2 text-xs font-bold text-white focus:border-sky-400 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Age Categories */}
+                      <div className="border-t border-blue-400/15 pt-3">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <label className="text-xs font-semibold text-blue-100">
+                            Age Divisions <span className="text-rose-400">*</span>{" "}
+                            <span className="font-normal text-sky-300">
+                              ({tCategories.length} selected)
+                            </span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTCategories(
+                                tCategories.length === ALL_CATEGORIES.length ? [] : [...ALL_CATEGORIES]
+                              )
+                            }
+                            className="text-[11px] font-bold text-sky-300 hover:text-white"
                           >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
+                            {tCategories.length === ALL_CATEGORIES.length ? "Clear All" : "Select All"}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {ALL_CATEGORIES.map((cat) => {
+                            const active = tCategories.includes(cat);
+                            return (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => toggleCategoryChip(cat)}
+                                className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                                  active
+                                    ? "border-sky-300 bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow-[0_0_12px_rgba(56,189,248,0.45)]"
+                                    : "border-blue-400/25 bg-[#06184a] text-blue-200 hover:border-sky-400/50 hover:text-white"
+                                }`}
+                              >
+                                {active ? `✓ ${cat}` : cat}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ==================== STEP 2: OFFICIAL LINEUP & EMAIL ALERTS ==================== */}
+                {!editingTournamentId && tourModalStep === 2 && (
+                  <div className="space-y-3.5">
+                    <div className="space-y-3 rounded-2xl border border-sky-400/25 bg-[#040f30]/85 p-3.5 sm:p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="text-sm font-extrabold text-white">Official Lineup</p>
+                            <span className="rounded-full border border-sky-400/45 bg-sky-500/20 px-2 py-0.5 text-[10.5px] font-extrabold text-sky-200">
+                              {activeSelectedLineupIds.length} selected
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-blue-200/75">
+                            Pick which players are joining. You can also skip this and add players later.
+                          </p>
+                        </div>
+                        {visibleCreateLineupPlayers.length > 0 && (
+                          <div className="flex items-center gap-2 text-[11px] font-bold">
+                            <button
+                              type="button"
+                              onClick={() =>
                                 setTLineupIds((prev) => {
                                   const next = new Set(prev);
-                                  if (next.has(p.player_user_id)) next.delete(p.player_user_id);
-                                  else next.add(p.player_user_id);
+                                  for (const p of visibleCreateLineupPlayers) next.add(p.player_user_id);
                                   return next;
                                 })
                               }
-                              className="h-3.5 w-3.5 shrink-0 accent-sky-400"
-                            />
-                            <div className="min-w-0 flex-1 leading-tight">
-                              <div className="flex flex-wrap items-center gap-1">
-                                <span className="truncate font-bold text-white">{p.full_name}</span>
-                                {p.is_scholar && (
-                                  <span className="rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.2 text-[9px] font-bold text-amber-200">
-                                    ★
-                                  </span>
-                                )}
-                              </div>
-                              <p className="truncate text-[10px] text-blue-200/75">
-                                {p.age_category}
-                                {p.position ? ` • ${p.position}` : ""}
-                                {p.jersey_number !== null ? ` • #${p.jersey_number}` : ""}
-                              </p>
-                            </div>
-                          </label>
-                        );
-                      })}
+                              className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-sky-200 hover:bg-sky-500/30"
+                            >
+                              Select All ({visibleCreateLineupPlayers.length})
+                            </button>
+                            {activeSelectedLineupIds.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setTLineupIds(new Set())}
+                                className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-1 text-rose-200 hover:bg-rose-500/25"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Division Filter Chips */}
+                      {tCategories.length > 0 && (
+                        <div className="sidebar-scroll flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setTLineupCatTab("all")}
+                            className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                              tLineupCatTab === "all"
+                                ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow"
+                                : "border border-blue-400/25 bg-[#06184a] text-blue-200/80 hover:text-white"
+                            }`}
+                          >
+                            All ({eligibleCreateLineupPlayers.length})
+                          </button>
+                          {tCategories.map((cat) => {
+                            const cKey = cat.toLowerCase().replace(/[^a-z0-9]/g, "");
+                            const count = eligibleCreateLineupPlayers.filter(
+                              (p) => (p.age_category || "").toLowerCase().replace(/[^a-z0-9]/g, "") === cKey
+                            ).length;
+                            return (
+                              <button
+                                key={`lp-${cat}`}
+                                type="button"
+                                onClick={() => setTLineupCatTab(cat)}
+                                className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                                  tLineupCatTab === cat
+                                    ? "bg-gradient-to-r from-blue-600 to-sky-500 text-white shadow"
+                                    : "border border-blue-400/25 bg-[#06184a] text-blue-200/80 hover:text-white"
+                                }`}
+                              >
+                                {cat} ({count})
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {eligibleCreateLineupPlayers.length > 0 && (
+                        <div className="relative">
+                          <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-blue-300/60" />
+                          <input
+                            type="search"
+                            value={tLineupSearch}
+                            onChange={(e) => setTLineupSearch(e.target.value)}
+                            placeholder="Search player name, position, or jersey #..."
+                            className="w-full rounded-xl border border-blue-400/25 bg-[#06184a] py-2 pl-9 pr-3 text-xs text-white placeholder:text-blue-300/45 focus:border-sky-400 focus:outline-none"
+                          />
+                        </div>
+                      )}
+
+                      {tLineupLoading ? (
+                        <p className="py-8 text-center text-xs text-blue-200/70">
+                          Loading club players...
+                        </p>
+                      ) : visibleCreateLineupPlayers.length === 0 ? (
+                        <p className="rounded-xl border border-dashed border-blue-400/25 py-8 text-center text-xs text-blue-200/70">
+                          No players found in {tLineupCatTab === "all" ? tCategories.join(", ") : tLineupCatTab}.
+                        </p>
+                      ) : (
+                        <div className="sidebar-scroll grid max-h-[38dvh] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                          {visibleCreateLineupPlayers.map((p) => {
+                            const checked = tLineupIds.has(p.player_user_id);
+                            return (
+                              <button
+                                key={`crt-lp-${p.player_user_id}`}
+                                type="button"
+                                onClick={() =>
+                                  setTLineupIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(p.player_user_id)) next.delete(p.player_user_id);
+                                    else next.add(p.player_user_id);
+                                    return next;
+                                  })
+                                }
+                                className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
+                                  checked
+                                    ? "border-sky-400/80 bg-sky-500/20 text-white shadow-[0_0_12px_rgba(56,189,248,0.2)]"
+                                    : "border-blue-400/20 bg-[#06184a]/70 text-blue-100 hover:border-sky-400/45"
+                                }`}
+                              >
+                                <span
+                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
+                                    checked
+                                      ? "border-sky-300 bg-sky-500 text-white shadow-[0_0_8px_rgba(56,189,248,0.6)]"
+                                      : "border-blue-400/45 bg-[#040f30]"
+                                  }`}
+                                >
+                                  {checked && <CheckIcon className="h-3 w-3" />}
+                                </span>
+                                <div className="min-w-0 flex-1 leading-tight">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="truncate font-bold text-white">{p.full_name}</span>
+                                    {p.is_scholar && (
+                                      <span className="shrink-0 rounded-full border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.2 text-[9px] font-bold text-amber-200">
+                                        ★
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="mt-0.5 truncate text-[10.5px] text-blue-200/75">
+                                    {p.age_category}
+                                    {p.position ? ` • ${p.position}` : ""}
+                                    {p.jersey_number !== null ? ` • #${p.jersey_number}` : ""}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              )}
 
-              {!editingTournamentId && (
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-sky-400/25 bg-[#030c28]/80 px-3.5 py-2.5 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={tNotifyParents}
-                    onChange={(e) => setTNotifyParents(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-sky-400"
-                  />
-                  <span>
-                    <strong className="text-sky-200">
-                      Email parents of selected lineup ({activeSelectedLineupIds.length} player{activeSelectedLineupIds.length === 1 ? "" : "s"})
-                    </strong>
-                    <span className="block text-[11px] text-blue-200/70">
-                      {activeSelectedLineupIds.length > 0
-                        ? "Only linked parents of players checked in the lineup above will be emailed."
-                        : "Check players in the lineup above to send email alerts now (or add players to the lineup later)."}
-                    </span>
-                  </span>
-                </label>
-              )}
+                    {/* Email Parents Toggle Card */}
+                    <button
+                      type="button"
+                      onClick={() => setTNotifyParents((v) => !v)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition ${
+                        tNotifyParents
+                          ? "border-emerald-400/45 bg-emerald-500/12"
+                          : "border-blue-400/20 bg-[#040f30]/80"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white">
+                          Email parents of selected lineup ({activeSelectedLineupIds.length} player
+                          {activeSelectedLineupIds.length === 1 ? "" : "s"})
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-blue-200/75">
+                          {activeSelectedLineupIds.length > 0
+                            ? "Only parents of the players checked above will receive the tournament email."
+                            : "Select players above to send automatic tournament invitations to their parents."}
+                        </p>
+                      </div>
+                      <span
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
+                          tNotifyParents ? "bg-emerald-500" : "bg-blue-950 ring-1 ring-blue-400/35"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                            tNotifyParents ? "translate-x-6" : "translate-x-1"
+                          }`}
+                        />
+                      </span>
+                    </button>
+                  </div>
+                )}
 
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setTourModalOpen(false)}
-                  className="rounded-xl border border-blue-400/25 bg-blue-950/60 px-4 py-2 text-xs font-semibold text-blue-200"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={tSaving}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-500 px-5 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.55)] disabled:opacity-60"
-                >
-                  <CheckIcon className="h-4 w-4" />
-                  {tSaving
-                    ? "Saving..."
-                    : editingTournamentId
-                    ? "Save Changes"
-                    : "Create Tournament"}
-                </button>
+                {/* ==================== STEP 3: OPTIONAL INITIAL MATCHES + QUICK SUMMARY ==================== */}
+                {!editingTournamentId && tourModalStep === 3 && (
+                  <div className="space-y-4">
+                    {/* Quick Summary Strip */}
+                    <div className="rounded-2xl border border-sky-400/30 bg-gradient-to-r from-blue-950/80 via-[#06184a]/90 to-[#040f30]/90 p-3.5">
+                      <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-sky-300">
+                        Tournament Summary
+                      </p>
+                      <p className="mt-1 text-sm font-extrabold text-white">
+                        {tTitle.trim() || "Untitled Tournament"}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                        <span className="rounded-full border border-blue-400/25 bg-[#040f30] px-2.5 py-0.5 font-semibold text-blue-100">
+                          📍 {tVenue.trim() || "TBA"}
+                        </span>
+                        <span className="rounded-full border border-blue-400/25 bg-[#040f30] px-2.5 py-0.5 font-semibold text-blue-100">
+                          📅 {formatPeriodRange(tStartDate, tEndDate)}
+                        </span>
+                        <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2.5 py-0.5 font-bold text-sky-200">
+                          {tCategories.join(", ")}
+                        </span>
+                        <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 font-bold text-emerald-200">
+                          {activeSelectedLineupIds.length} Lineup Player{activeSelectedLineupIds.length === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Optional Initial Matches */}
+                    <div className="space-y-3 rounded-2xl border border-blue-400/20 bg-[#040f30]/80 p-3.5 sm:p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-extrabold text-white">
+                            Initial Match Schedules{" "}
+                            <span className="font-normal text-blue-300/70">(Optional)</span>
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-blue-200/75">
+                            Skip this if you prefer using <strong>Scan Schedule Photo</strong> right after creating!
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTInitialMatches((prev) => [
+                              ...prev,
+                              makeBlankMatchRow(
+                                tCategories[0] || "U-8",
+                                tStartDate || todayISO,
+                                prev.length
+                              ),
+                            ])
+                          }
+                          className="inline-flex items-center gap-1 rounded-xl border border-sky-400/45 bg-sky-500/15 px-3 py-1.5 text-xs font-bold text-sky-200 hover:bg-sky-500/30"
+                        >
+                          <PlusIcon className="h-3.5 w-3.5" />
+                          Add Game
+                        </button>
+                      </div>
+
+                      {tInitialMatches.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-blue-400/25 bg-[#06184a]/40 px-4 py-6 text-center">
+                          <p className="text-xs font-semibold text-blue-100">
+                            No opening games added yet — that&apos;s totally fine!
+                          </p>
+                          <p className="mt-1 text-[11px] text-blue-200/70">
+                            Click <strong>Create Tournament</strong> below, then use <strong>Take Photo / Upload Schedule</strong> to auto-fill all matches in seconds.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {tInitialMatches.map((row, idx) => (
+                            <MatchRowEditor
+                              key={row.key}
+                              row={row}
+                              categories={tCategories.length > 0 ? tCategories : [...ALL_CATEGORIES]}
+                              onChange={(patch) =>
+                                setTInitialMatches((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, ...patch } : r))
+                                )
+                              }
+                              onRemove={() =>
+                                setTInitialMatches((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Always-Visible Sticky Footer */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-blue-400/20 bg-[#040f30]/95 px-4 py-3 sm:px-5">
+                {editingTournamentId ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={tSaving}
+                      onClick={() => setTourModalOpen(false)}
+                      className="rounded-xl border border-blue-400/25 bg-blue-950/60 px-4 py-2 text-xs font-semibold text-blue-200 hover:bg-white/5"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={tSaving}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-5 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.55)] disabled:opacity-60"
+                    >
+                      <CheckIcon className="h-4 w-4" />
+                      {tSaving ? "Saving..." : "Save Changes"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      {tourModalStep === 1 ? (
+                        <button
+                          type="button"
+                          disabled={tSaving}
+                          onClick={() => setTourModalOpen(false)}
+                          className="rounded-xl border border-blue-400/25 bg-blue-950/60 px-3.5 py-2 text-xs font-semibold text-blue-200 hover:bg-white/5"
+                        >
+                          Cancel
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={tSaving}
+                          onClick={() =>
+                            setTourModalStep((s) => (s === 3 ? 2 : 1))
+                          }
+                          className="rounded-xl border border-blue-400/30 bg-blue-950/70 px-3.5 py-2 text-xs font-bold text-blue-100 hover:border-sky-400 hover:text-white"
+                        >
+                          ← Back
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {tourModalStep < 3 && (
+                        <button
+                          type="submit"
+                          disabled={tSaving}
+                          className="rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/30 hover:text-white disabled:opacity-50"
+                        >
+                          {tSaving ? "Creating..." : "Create Now"}
+                        </button>
+                      )}
+
+                      {tourModalStep < 3 ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (tourModalStep === 1) {
+                              if (!tTitle.trim()) {
+                                setTModalError("Please enter a tournament title first.");
+                                return;
+                              }
+                              if (!tVenue.trim()) {
+                                setTModalError("Please enter a venue first.");
+                                return;
+                              }
+                              if (tCategories.length === 0) {
+                                setTModalError("Select at least one age division.");
+                                return;
+                              }
+                            }
+                            setTModalError(null);
+                            setTourModalStep((s) => (s === 1 ? 2 : 3));
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-4 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.5)] transition hover:from-blue-500 hover:to-sky-300"
+                        >
+                          {tourModalStep === 1 ? "Next: Lineup →" : "Next: Matches →"}
+                        </button>
+                      ) : (
+                        <button
+                          type="submit"
+                          disabled={tSaving}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-sky-400 px-5 py-2 text-xs font-bold text-white shadow-[0_0_18px_rgba(56,189,248,0.55)] transition hover:from-blue-500 hover:to-sky-300 disabled:opacity-60"
+                        >
+                          <CheckIcon className="h-4 w-4" />
+                          {tSaving ? "Creating..." : "Create Tournament"}
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             </form>
           </div>
