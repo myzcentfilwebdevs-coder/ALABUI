@@ -54,6 +54,7 @@ import CustomDatePicker from "@/components/ui/CustomDatePicker";
 import VenueLocationLink from "@/components/ui/VenueLocationLink";
 import VenueMapPickerModal from "@/components/ui/VenueMapPickerModal";
 import { formatVenueLocation, parseVenueLocation } from "@/lib/venueLocation";
+import { useLiveSync } from "@/lib/useLiveSync";
 import ConfirmModal from "./ConfirmModal";
 import InlineScheduleScanner, { type ScannedDraftMatch } from "./InlineScheduleScanner";
 import ScanScheduleModal from "./ScanScheduleModal";
@@ -473,29 +474,35 @@ export default function TournamentsManager({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const loadDetail = useCallback(async (id: number) => {
-    setDetailLoading(true);
-    setError(null);
+  const loadDetail = useCallback(async (id: number, silent = false) => {
+    if (!silent) {
+      setDetailLoading(true);
+      setError(null);
+    }
     const res = await fetchTournamentDetail(id);
-    setDetailLoading(false);
+    if (!silent) setDetailLoading(false);
     if (res.ok && res.data) {
       setDetail(res.data);
-      const cats = res.data.age_categories;
-      setExpandedCats(new Set(cats.slice(0, 2)));
-    } else {
+      if (!silent) {
+        const cats = res.data.age_categories;
+        setExpandedCats(new Set(cats.slice(0, 2)));
+      }
+    } else if (!silent) {
       setError(res.message || "Failed to load tournament details.");
     }
   }, []);
 
   const loadAll = useCallback(
-    async (preferId?: number) => {
-      setLoading(true);
-      setError(null);
+    async (preferId?: number, silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
       const [listRes, mineRes] = await Promise.all([
         fetchTournaments(),
         isParent ? fetchMyPlayers() : Promise.resolve(null),
       ]);
-      setLoading(false);
+      if (!silent) setLoading(false);
 
       if (mineRes && mineRes.ok) {
         setMyChildIds(new Set(mineRes.data.map((c) => c.player_user_id)));
@@ -516,13 +523,27 @@ export default function TournamentsManager({
             : listRes.data.find((t) => /ongoing|upcoming/i.test(t.status))?.id ??
               listRes.data[0].id;
         setSelectedId(targetId);
-        await loadDetail(targetId);
-      } else {
+        await loadDetail(targetId, silent);
+      } else if (!silent) {
         setError(listRes.message || "Failed to load tournaments.");
       }
     },
     [isParent, selectedId, loadDetail]
   );
+
+  // Silent real-time auto-sync for live tournament scores, schedule, standings, roster & bracket (15s)
+  useLiveSync({
+    onRefresh: () => (selectedId ? loadDetail(selectedId, true) : loadAll(undefined, true)),
+    intervalMs: 15_000,
+    paused:
+      tourModalOpen ||
+      addMatchesOpen ||
+      scanScheduleOpen ||
+      Boolean(editingMatch) ||
+      addRosterOpen ||
+      venueMapOpen ||
+      confirmAction !== null,
+  });
 
   useEffect(() => {
     const timer = setTimeout(() => {

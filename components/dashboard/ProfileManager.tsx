@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import crest from "@/app/logo/logoALAB.png";
 import stadiumBg from "@/app/logo/backgoundimage.png";
@@ -26,6 +26,7 @@ import {
   UsersIcon,
 } from "@/components/icons";
 import CustomSelect from "@/components/ui/CustomSelect";
+import { useLiveSync } from "@/lib/useLiveSync";
 
 type ProfileTab = "view" | "edit";
 
@@ -82,22 +83,30 @@ export default function ProfileManager({
     return () => clearTimeout(t);
   }, [toast]);
 
+  const loadLinkedChildren = useCallback(async () => {
+    if (roleId !== 7) return;
+    const res = await fetchMyPlayers();
+    if (res.ok) {
+      setLinkedChildren(res.data);
+    }
+  }, [roleId]);
+
   // Load linked children if Parent account (or any user with linked players)
   useEffect(() => {
     if (roleId !== 7) return;
-    let active = true;
     const timer = setTimeout(() => {
-      void fetchMyPlayers().then((res) => {
-        if (active && res.ok) {
-          setLinkedChildren(res.data);
-        }
-      });
+      void loadLinkedChildren();
     }, 0);
     return () => {
-      active = false;
       clearTimeout(timer);
     };
-  }, [roleId]);
+  }, [roleId, loadLinkedChildren]);
+
+  useLiveSync({
+    onRefresh: loadLinkedChildren,
+    intervalMs: 30_000,
+    paused: roleId !== 7 || activeTab !== "view" || saving,
+  });
 
   const fullName =
     strVal(user.full_name) ||

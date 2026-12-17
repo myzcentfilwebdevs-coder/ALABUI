@@ -22,6 +22,7 @@ import {
   SearchIcon,
   UsersIcon,
 } from "@/components/icons";
+import { useLiveSync } from "@/lib/useLiveSync";
 
 type ViewMode = "daily" | "history-month" | "history-all";
 
@@ -98,9 +99,11 @@ export default function CoachAttendancePanel({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
 
     const month = viewMode === "history-month" ? date.slice(0, 7) : undefined;
     const [dailyRes, histRes] = await Promise.all([
@@ -108,17 +111,17 @@ export default function CoachAttendancePanel({
       fetchAllCoachesAttendanceHistory({ month }),
     ]);
 
-    setLoading(false);
+    if (!silent) setLoading(false);
 
     if (dailyRes.ok && dailyRes.data) {
       setDaily(dailyRes.data);
-    } else if (viewMode === "daily") {
+    } else if (!silent && viewMode === "daily") {
       setError(dailyRes.message || "Failed to load coach attendance.");
     }
 
     if (histRes.ok && histRes.data) {
       setHistoryData(histRes.data);
-    } else if (viewMode !== "daily") {
+    } else if (!silent && viewMode !== "daily") {
       setError(histRes.message || "Failed to load coach attendance history.");
     }
   }, [date, viewMode, activeSessionId]);
@@ -126,10 +129,16 @@ export default function CoachAttendancePanel({
   useEffect(() => {
     void sessionSyncKey;
     const timer = setTimeout(() => {
-      void loadData();
+      void loadData(false);
     }, 0);
     return () => clearTimeout(timer);
   }, [loadData, sessionSyncKey]);
+
+  useLiveSync({
+    onRefresh: () => loadData(true),
+    intervalMs: 20_000,
+    paused: saving || Boolean(editingCoach) || Boolean(viewingHistory),
+  });
 
   const historyByCoach = useMemo(() => {
     const map = new Map<number, CoachHistoryItem>();

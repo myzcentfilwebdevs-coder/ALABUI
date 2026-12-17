@@ -47,6 +47,7 @@ import CustomSelect from "@/components/ui/CustomSelect";
 import AddPlayerModal from "./AddPlayerModal";
 import ConfirmModal from "./ConfirmModal";
 import PlayerAttendanceDetail, { type PlayerAttendanceSummaryItem } from "./PlayerAttendanceDetail";
+import { useLiveSync } from "@/lib/useLiveSync";
 
 type PlayersTab = "roster" | "my-children" | "parent-links";
 type LinkStatusFilter = "all" | "linked" | "unlinked";
@@ -281,141 +282,165 @@ export default function PlayersManager({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const loadPlayers = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadPlayers = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
 
-    const [rosterRes, mineRes, parentsRes, historyRes, feesRes] = await Promise.all([
-      isParent && !canLinkParent ? Promise.resolve(null) : fetchAllPlayersRoster(),
-      fetchMyPlayers(),
-      isParent ? Promise.resolve(null) : fetchParents(),
-      fetchAllAttendanceHistory(),
-      isAdmin ? fetchSOAFees() : Promise.resolve(null),
-    ]);
+      const [rosterRes, mineRes, parentsRes, historyRes, feesRes] = await Promise.all([
+        isParent && !canLinkParent ? Promise.resolve(null) : fetchAllPlayersRoster(),
+        fetchMyPlayers(),
+        isParent ? Promise.resolve(null) : fetchParents(),
+        fetchAllAttendanceHistory(),
+        isAdmin ? fetchSOAFees() : Promise.resolve(null),
+      ]);
 
-    if (isParent) {
-      if (mineRes.ok) {
-        setMyChildren(mineRes.data);
+      if (isParent) {
+        if (mineRes.ok) {
+          setMyChildren(mineRes.data);
+        } else if (!silent) {
+          setError(mineRes.message || "Failed to load linked players.");
+        }
+        if (rosterRes && rosterRes.ok) {
+          setRoster(rosterRes.data);
+        }
       } else {
-        setError(mineRes.message || "Failed to load linked players.");
-      }
-      if (rosterRes && rosterRes.ok) {
-        setRoster(rosterRes.data);
-      }
-    } else {
-      if (rosterRes && rosterRes.ok) {
-        setRoster(rosterRes.data);
-      } else if (rosterRes) {
-        setError(rosterRes.message || "Failed to load players.");
-      }
-      if (mineRes.ok) {
-        setMyChildren(mineRes.data);
-      }
-    }
-
-    if (feesRes && feesRes.ok) {
-      setBundleFees(
-        feesRes.data.filter(
-          (f) => f.billing_type === "bundle" || f.billing_type === "per_session"
-        )
-      );
-    }
-
-    // Hydrate Quick Stats from Attendance History (fallback to Daily Attendance)
-    let present = 0;
-    let absent = 0;
-    let late = 0;
-    let excused = 0;
-    const activeIds = new Set<number>();
-
-    if (historyRes.ok && historyRes.data && historyRes.data.players.length > 0) {
-      for (const p of historyRes.data.players) {
-        present += p.summary.present;
-        absent += p.summary.absent;
-        late += p.summary.late;
-        excused += p.summary.excused;
-        if (p.summary.total > 0 || p.attended_today) {
-          activeIds.add(p.player_user_id);
+        if (rosterRes && rosterRes.ok) {
+          setRoster(rosterRes.data);
+        } else if (rosterRes && !silent) {
+          setError(rosterRes.message || "Failed to load players.");
+        }
+        if (mineRes.ok) {
+          setMyChildren(mineRes.data);
         }
       }
-    }
 
-    const histTotal = present + absent + late + excused;
-    if (histTotal === 0) {
-      const dailyRes = await fetchDailyAttendance();
-      if (dailyRes.ok && dailyRes.data) {
-        present = dailyRes.data.summary.present;
-        absent = dailyRes.data.summary.absent;
-        late = dailyRes.data.summary.late;
-        excused = dailyRes.data.summary.excused;
-        for (const p of dailyRes.data.players) {
-          if (p.attended || p.status) activeIds.add(p.player_user_id);
-        }
-      }
-    }
-
-    const statsTotal = present + absent;
-    const statsRate =
-      statsTotal > 0 ? Math.round((present / statsTotal) * 100) : 0;
-
-    setQuickStats({
-      present,
-      absent,
-      late,
-      excused,
-      total: statsTotal,
-      rate: statsRate,
-      activePlayerIds: activeIds,
-    });
-
-    // Hydrate parent->children links map so the table displays real Parent names & Linked/Unlinked counts
-    if (parentsRes && parentsRes.ok) {
-      setParents(parentsRes.data);
-      if (parentsRes.data.length > 0) {
-        const sample = parentsRes.data.slice(0, 25);
-        const childResults = await Promise.all(
-          sample.map((parent) => fetchParentPlayers(parent.user_id))
+      if (feesRes && feesRes.ok) {
+        setBundleFees(
+          feesRes.data.filter(
+            (f) => f.billing_type === "bundle" || f.billing_type === "per_session"
+          )
         );
-
-        const nextByPlayer: Record<number, PlayerParentLinkInfo[]> = {};
-        const nextByParent: Record<number, LinkedPlayer[]> = {};
-
-        sample.forEach((parent, idx) => {
-          const res = childResults[idx];
-          if (!res || !res.ok) return;
-          nextByParent[parent.user_id] = res.data;
-          for (const child of res.data) {
-            const list = nextByPlayer[child.player_user_id] ?? [];
-            const exists = list.some((x) => x.parent_user_id === parent.user_id);
-            if (!exists) {
-              list.push({
-                link_id: child.link_id,
-                parent_user_id: parent.user_id,
-                parent_name: parent.full_name,
-                relationship: child.relationship || "Parent",
-              });
-            }
-            nextByPlayer[child.player_user_id] = list;
-          }
-        });
-
-        setParentLinksByPlayer(nextByPlayer);
-        setChildrenByParentId(nextByParent);
-      } else {
-        setParentLinksByPlayer({});
-        setChildrenByParentId({});
       }
-    }
 
-    setLoading(false);
-  }, [isParent, canLinkParent, isAdmin]);
+      // Hydrate Quick Stats from Attendance History (fallback to Daily Attendance)
+      let present = 0;
+      let absent = 0;
+      let late = 0;
+      let excused = 0;
+      const activeIds = new Set<number>();
+
+      if (historyRes.ok && historyRes.data && historyRes.data.players.length > 0) {
+        for (const p of historyRes.data.players) {
+          present += p.summary.present;
+          absent += p.summary.absent;
+          late += p.summary.late;
+          excused += p.summary.excused;
+          if (p.summary.total > 0 || p.attended_today) {
+            activeIds.add(p.player_user_id);
+          }
+        }
+      }
+
+      const histTotal = present + absent + late + excused;
+      if (histTotal === 0) {
+        const dailyRes = await fetchDailyAttendance();
+        if (dailyRes.ok && dailyRes.data) {
+          present = dailyRes.data.summary.present;
+          absent = dailyRes.data.summary.absent;
+          late = dailyRes.data.summary.late;
+          excused = dailyRes.data.summary.excused;
+          for (const p of dailyRes.data.players) {
+            if (p.attended || p.status) activeIds.add(p.player_user_id);
+          }
+        }
+      }
+
+      const statsTotal = present + absent;
+      const statsRate =
+        statsTotal > 0 ? Math.round((present / statsTotal) * 100) : 0;
+
+      setQuickStats({
+        present,
+        absent,
+        late,
+        excused,
+        total: statsTotal,
+        rate: statsRate,
+        activePlayerIds: activeIds,
+      });
+
+      // Hydrate parent->children links map so the table displays real Parent names & Linked/Unlinked counts
+      if (parentsRes && parentsRes.ok) {
+        setParents(parentsRes.data);
+        if (parentsRes.data.length > 0) {
+          const sample = parentsRes.data.slice(0, 25);
+          const childResults = await Promise.all(
+            sample.map((parent) => fetchParentPlayers(parent.user_id))
+          );
+
+          const nextByPlayer: Record<number, PlayerParentLinkInfo[]> = {};
+          const nextByParent: Record<number, LinkedPlayer[]> = {};
+
+          sample.forEach((parent, idx) => {
+            const res = childResults[idx];
+            if (!res || !res.ok) return;
+            nextByParent[parent.user_id] = res.data;
+            for (const child of res.data) {
+              const list = nextByPlayer[child.player_user_id] ?? [];
+              const exists = list.some((x) => x.parent_user_id === parent.user_id);
+              if (!exists) {
+                list.push({
+                  link_id: child.link_id,
+                  parent_user_id: parent.user_id,
+                  parent_name: parent.full_name,
+                  relationship: child.relationship || "Parent",
+                });
+              }
+              nextByPlayer[child.player_user_id] = list;
+            }
+          });
+
+          setParentLinksByPlayer(nextByPlayer);
+          setChildrenByParentId(nextByParent);
+        } else {
+          setParentLinksByPlayer({});
+          setChildrenByParentId({});
+        }
+      }
+
+      if (!silent) setLoading(false);
+    },
+    [isParent, canLinkParent, isAdmin]
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadPlayers();
+      void loadPlayers(false);
     }, 0);
     return () => clearTimeout(timer);
   }, [loadPlayers]);
+
+  // Silent real-time auto-sync for Players directory & quick stats (every 30s + on tab return)
+  useLiveSync({
+    onRefresh: async () => {
+      if (detailPlayer) {
+        setDetailRefreshTick((t) => t + 1);
+      } else {
+        await loadPlayers(true);
+      }
+    },
+    intervalMs: 30_000,
+    paused:
+      addPlayerOpen ||
+      linkModalOpen ||
+      Boolean(pendingUnlink) ||
+      Boolean(quickMarkTarget) ||
+      togglingScholarId !== null ||
+      savingPlanPlayerId !== null,
+  });
 
   const loadParentChildren = useCallback(async (parentId: number | string) => {
     const idStr = String(parentId).trim();

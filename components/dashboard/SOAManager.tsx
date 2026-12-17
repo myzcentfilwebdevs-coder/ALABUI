@@ -53,6 +53,7 @@ import CustomSelect from "@/components/ui/CustomSelect";
 import CustomDatePicker from "@/components/ui/CustomDatePicker";
 import ConfirmModal from "./ConfirmModal";
 import AutoGenerateSOAModal from "./AutoGenerateSOAModal";
+import { useLiveSync } from "@/lib/useLiveSync";
 
 interface SOAManagerProps {
   roleId: number;
@@ -230,49 +231,68 @@ export default function SOAManager({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const loadAll = useCallback(async (): Promise<SOAListResponse | null> => {
-    setLoading(true);
-    setError(null);
-    const [soasRes, feesRes, parentsRes, playersRes] = await Promise.all([
-      fetchSOAs(),
-      canManage ? fetchSOAFees() : Promise.resolve({ ok: true, data: [] as SOAFeeItem[] }),
-      isAdmin || canManage ? fetchParents() : Promise.resolve(null),
-      isAdmin || canManage ? fetchAllPlayersRoster() : Promise.resolve(null),
-    ]);
-    setLoading(false);
+  const loadAll = useCallback(
+    async (silent = false): Promise<SOAListResponse | null> => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      const [soasRes, feesRes, parentsRes, playersRes] = await Promise.all([
+        fetchSOAs(),
+        canManage ? fetchSOAFees() : Promise.resolve({ ok: true, data: [] as SOAFeeItem[] }),
+        isAdmin || canManage ? fetchParents() : Promise.resolve(null),
+        isAdmin || canManage ? fetchAllPlayersRoster() : Promise.resolve(null),
+      ]);
+      if (!silent) setLoading(false);
 
-    let latestSoas: SOAListResponse | null = null;
-    if (soasRes.ok && soasRes.data) {
-      latestSoas = soasRes.data;
-      setSoaData(soasRes.data);
-      setSelectedSOA((prev) =>
-        prev ? soasRes.data?.soas.find((s) => s.soa_id === prev.soa_id) ?? null : null
-      );
-    } else {
-      setError(soasRes.message || "Failed to load Statements of Account.");
-    }
+      let latestSoas: SOAListResponse | null = null;
+      if (soasRes.ok && soasRes.data) {
+        latestSoas = soasRes.data;
+        setSoaData(soasRes.data);
+        setSelectedSOA((prev) =>
+          prev ? soasRes.data?.soas.find((s) => s.soa_id === prev.soa_id) ?? null : null
+        );
+      } else if (!silent) {
+        setError(soasRes.message || "Failed to load Statements of Account.");
+      }
 
-    if (feesRes.ok) {
-      setClubFees(feesRes.data);
-    }
+      if (feesRes.ok) {
+        setClubFees(feesRes.data);
+      }
 
-    if (parentsRes && parentsRes.ok) {
-      setParents(parentsRes.data);
-    }
+      if (parentsRes && parentsRes.ok) {
+        setParents(parentsRes.data);
+      }
 
-    if (playersRes && playersRes.ok) {
-      setPlayers(playersRes.data);
-    }
+      if (playersRes && playersRes.ok) {
+        setPlayers(playersRes.data);
+      }
 
-    return latestSoas;
-  }, [isAdmin, canManage]);
+      return latestSoas;
+    },
+    [isAdmin, canManage]
+  );
 
   useEffect(() => {
     const t = setTimeout(() => {
-      void loadAll();
+      void loadAll(false);
     }, 0);
     return () => clearTimeout(t);
   }, [loadAll]);
+
+  // Silent real-time auto-sync for SOA & Billing (every 25s + on tab return)
+  useLiveSync({
+    onRefresh: () => loadAll(true),
+    intervalMs: 25_000,
+    paused:
+      createOpen ||
+      autoGenOpen ||
+      Boolean(selectedSOA) ||
+      Boolean(deletingSOA) ||
+      Boolean(deletingFee) ||
+      Boolean(bulkDeleteTargets) ||
+      bulkDeleting,
+  });
 
   const rosterById = useMemo(() => {
     const map = new Map<number, LinkedPlayer>();

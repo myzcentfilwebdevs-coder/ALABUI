@@ -46,6 +46,7 @@ import CustomDatePicker from "@/components/ui/CustomDatePicker";
 import VenueLocationLink from "@/components/ui/VenueLocationLink";
 import VenueMapPickerModal from "@/components/ui/VenueMapPickerModal";
 import { formatVenueLocation, parseVenueLocation } from "@/lib/venueLocation";
+import { useLiveSync } from "@/lib/useLiveSync";
 
 type ViewMode = "daily" | "history-month" | "history-all";
 type StatusFilter = "all" | "Present" | "Absent" | "unmarked";
@@ -213,74 +214,98 @@ export default function AttendanceManager({
     return () => clearTimeout(t);
   }, [toast]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
 
-    if (viewMode === "daily") {
-      const [res, allSessionsRes] = await Promise.all([
-        fetchDailyAttendance({
-          date,
-          age_category: teamFilter !== "all" ? teamFilter : undefined,
-          session_id: activeSessionId,
-        }),
-        fetchTrainingSessions(),
-      ]);
-      setLoading(false);
+      if (viewMode === "daily") {
+        const [res, allSessionsRes] = await Promise.all([
+          fetchDailyAttendance({
+            date,
+            age_category: teamFilter !== "all" ? teamFilter : undefined,
+            session_id: activeSessionId,
+          }),
+          fetchTrainingSessions(),
+        ]);
+        if (!silent) setLoading(false);
 
-      const visibleAllSessions = allSessionsRes.ok ? allSessionsRes.data : [];
-      setAllSessions(visibleAllSessions);
+        const visibleAllSessions = allSessionsRes.ok ? allSessionsRes.data : [];
+        setAllSessions(visibleAllSessions);
 
-      const dateMatchedFromAll = visibleAllSessions.filter((s) => s.session_date === date);
-      const mergedSessions =
-        dateMatchedFromAll.length > 0
-          ? dateMatchedFromAll
-          : res.ok && res.data
-          ? res.data.sessions
-          : [];
-      setDaySessions(mergedSessions);
+        const dateMatchedFromAll = visibleAllSessions.filter((s) => s.session_date === date);
+        const mergedSessions =
+          dateMatchedFromAll.length > 0
+            ? dateMatchedFromAll
+            : res.ok && res.data
+            ? res.data.sessions
+            : [];
+        setDaySessions(mergedSessions);
 
-      if (res.ok && res.data) {
-        setDaily(res.data);
-        if (mergedSessions.length > 0) {
-          setActiveSessionId((prev) =>
-            prev && mergedSessions.some((s) => s.id === prev)
-              ? prev
-              : res.data?.session_id && mergedSessions.some((s) => s.id === res.data?.session_id)
-              ? res.data.session_id
-              : mergedSessions[0].id
-          );
-        } else {
-          setActiveSessionId(null);
+        if (res.ok && res.data) {
+          setDaily(res.data);
+          if (mergedSessions.length > 0) {
+            setActiveSessionId((prev) =>
+              prev && mergedSessions.some((s) => s.id === prev)
+                ? prev
+                : res.data?.session_id && mergedSessions.some((s) => s.id === res.data?.session_id)
+                ? res.data.session_id
+                : mergedSessions[0].id
+            );
+          } else {
+            setActiveSessionId(null);
+          }
+        } else if (!silent) {
+          setError(res.message || "Failed to load daily attendance.");
         }
       } else {
-        setError(res.message || "Failed to load daily attendance.");
+        const month = viewMode === "history-month" ? date.slice(0, 7) : undefined;
+        const [res, allSessionsRes] = await Promise.all([
+          fetchAllAttendanceHistory({
+            age_category: teamFilter !== "all" ? teamFilter : undefined,
+            month,
+          }),
+          fetchTrainingSessions(),
+        ]);
+        if (!silent) setLoading(false);
+        if (allSessionsRes.ok) setAllSessions(allSessionsRes.data);
+        if (res.ok && res.data) {
+          setAllHistory(res.data);
+        } else if (!silent) {
+          setError(res.message || "Failed to load attendance history.");
+        }
       }
-    } else {
-      const month = viewMode === "history-month" ? date.slice(0, 7) : undefined;
-      const [res, allSessionsRes] = await Promise.all([
-        fetchAllAttendanceHistory({
-          age_category: teamFilter !== "all" ? teamFilter : undefined,
-          month,
-        }),
-        fetchTrainingSessions(),
-      ]);
-      setLoading(false);
-      if (allSessionsRes.ok) setAllSessions(allSessionsRes.data);
-      if (res.ok && res.data) {
-        setAllHistory(res.data);
-      } else {
-        setError(res.message || "Failed to load attendance history.");
-      }
-    }
-  }, [viewMode, date, teamFilter, activeSessionId]);
+    },
+    [viewMode, date, teamFilter, activeSessionId]
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadData();
+      void loadData(false);
     }, 0);
     return () => clearTimeout(timer);
   }, [loadData]);
+
+  // Silent real-time auto-sync for Attendance (every 20s + on tab return)
+  useLiveSync({
+    onRefresh: async () => {
+      if (detailPlayer) {
+        setDetailRefreshTick((t) => t + 1);
+      } else {
+        await loadData(true);
+      }
+    },
+    intervalMs: 20_000,
+    paused:
+      saving ||
+      sessionModalOpen ||
+      sessMapOpen ||
+      addPlayerOpen ||
+      markModalOpen ||
+      Boolean(deletingSession),
+  });
 
   function openAddSessionModal(targetDate?: string) {
     setEditingSession(null);

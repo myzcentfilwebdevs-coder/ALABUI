@@ -20,6 +20,7 @@ import {
   type ModuleGroup,
   type SheetsSyncStatus,
 } from "@/lib/api";
+import { emitLiveSyncTick, useLiveSync, useLiveSyncPreference } from "@/lib/useLiveSync";
 import {
   BallIcon,
   BarChartIcon,
@@ -168,6 +169,8 @@ export default function DashboardClient() {
     type: "success" | "error";
     message: string;
   } | null>(null);
+  const { enabled: liveSyncEnabled, toggle: toggleLiveSync, lastSyncedAt } =
+    useLiveSyncPreference();
 
   const navigateTab = useCallback((next: ActiveTab) => {
     setActiveTab((prev) => {
@@ -180,81 +183,96 @@ export default function DashboardClient() {
     }
   }, []);
 
-  const loadDashboard = useCallback(async () => {
-    if (!getAuthToken()) {
-      router.replace("/login");
-      return;
-    }
+  const loadDashboard = useCallback(
+    async (silent = false) => {
+      if (!getAuthToken()) {
+        router.replace("/login");
+        return;
+      }
 
-    setLoading(true);
-    setError(null);
-    const res = await fetchPortalSession();
-    setLoading(false);
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      const res = await fetchPortalSession();
+      if (!silent) setLoading(false);
 
-    if (res.status === 401) {
-      clearAuthToken();
-      router.replace("/login");
-      return;
-    }
+      if (res.status === 401) {
+        clearAuthToken();
+        router.replace("/login");
+        return;
+      }
 
-    if (res.ok && res.data) {
-      const session = res.data;
-      setData(session);
+      if (res.ok && res.data) {
+        const session = res.data;
+        setData(session);
+        emitLiveSyncTick();
 
-      // Also fetch today's live daily attendance summary + player names for Dashboard donut & Recent Activity
-      const hasAttendanceAccess = session.access.modules.some((m) =>
-        /attendance|training/i.test(m.name)
-      );
-      if (hasAttendanceAccess) {
-        const dailyRes = await fetchDailyAttendance();
-        if (dailyRes.ok && dailyRes.data) {
-          setTodayAttendanceSummary(dailyRes.data.summary);
-          const lookup: Record<number, { name: string; division: string }> = {};
-          for (const p of dailyRes.data.players) {
-            const full = [p.first_name, p.last_name].filter(Boolean).join(" ").trim();
-            if (p.player_user_id) {
-              lookup[p.player_user_id] = {
-                name: full || `Player #${p.player_user_id}`,
-                division: p.age_category || "",
-              };
+        // Also fetch today's live daily attendance summary + player names for Dashboard donut & Recent Activity
+        const hasAttendanceAccess = session.access.modules.some((m) =>
+          /attendance|training/i.test(m.name)
+        );
+        if (hasAttendanceAccess) {
+          const dailyRes = await fetchDailyAttendance();
+          if (dailyRes.ok && dailyRes.data) {
+            setTodayAttendanceSummary(dailyRes.data.summary);
+            const lookup: Record<number, { name: string; division: string }> = {};
+            for (const p of dailyRes.data.players) {
+              const full = [p.first_name, p.last_name].filter(Boolean).join(" ").trim();
+              if (p.player_user_id) {
+                lookup[p.player_user_id] = {
+                  name: full || `Player #${p.player_user_id}`,
+                  division: p.age_category || "",
+                };
+              }
             }
+            setPlayerLookup(lookup);
           }
-          setPlayerLookup(lookup);
         }
-      }
 
-      const groups = groupModulesByParent(session.access.modules, {
-        collapseOrphans: true,
-      }).filter(
-        (g) =>
-          !/^dashboard$/i.test(g.parent.name.trim()) &&
-          !/(rbac|role\s*access)/i.test(g.parent.name.trim())
-      );
-      const userIsAdmin = session.role_id === 5 || session.role_name.toLowerCase() === "admin";
-      if (userIsAdmin) {
-        const sheetsRes = await fetchSheetsSyncStatus();
-        if (sheetsRes.ok && sheetsRes.data) {
-          setSheetsStatus(sheetsRes.data);
+        const groups = groupModulesByParent(session.access.modules, {
+          collapseOrphans: true,
+        }).filter(
+          (g) =>
+            !/^dashboard$/i.test(g.parent.name.trim()) &&
+            !/(rbac|role\s*access)/i.test(g.parent.name.trim())
+        );
+        const userIsAdmin = session.role_id === 5 || session.role_name.toLowerCase() === "admin";
+        if (userIsAdmin && !silent) {
+          const sheetsRes = await fetchSheetsSyncStatus();
+          if (sheetsRes.ok && sheetsRes.data) {
+            setSheetsStatus(sheetsRes.data);
+          }
         }
-      }
 
-      setActiveTab((prev) => {
-        if (prev === "rbac" && userIsAdmin) return "rbac";
-        if (prev === "users" && userIsAdmin) return "users";
-        if (prev === "overview" && session.has_dashboard_access) return "overview";
-        if (prev.startsWith("group:")) {
-          const stillAllowed = groups.some((g) => `group:${g.parent.id}` === prev);
-          if (stillAllowed) return prev;
+        if (!silent) {
+          setActiveTab((prev) => {
+            if (prev === "rbac" && userIsAdmin) return "rbac";
+            if (prev === "users" && userIsAdmin) return "users";
+            if (prev === "overview" && session.has_dashboard_access) return "overview";
+            if (prev.startsWith("group:")) {
+              const stillAllowed = groups.some((g) => `group:${g.parent.id}` === prev);
+              if (stillAllowed) return prev;
+            }
+            if (session.has_dashboard_access) return "overview";
+            if (groups.length > 0) return `group:${groups[0].parent.id}`;
+            if (userIsAdmin) return "rbac";
+            return "no-access";
+          });
         }
-        if (session.has_dashboard_access) return "overview";
-        if (groups.length > 0) return `group:${groups[0].parent.id}`;
-        if (userIsAdmin) return "rbac";
-        return "no-access";
-      });
-    } else {
-      setError(res.message || "Unable to load portal.");
-    }
-  }, [router]);
+      } else if (!silent) {
+        setError(res.message || "Unable to load portal.");
+      }
+    },
+    [router]
+  );
+
+  // Silent real-time auto-sync while viewing Dashboard Overview (every 30s + on tab return)
+  useLiveSync({
+    onRefresh: () => loadDashboard(true),
+    intervalMs: 30_000,
+    paused: !data || activeTab !== "overview" || logoutConfirmMode !== null,
+  });
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -823,13 +841,56 @@ export default function DashboardClient() {
               </div>
             </div>
 
-            {/* Right Refresh + Bell + User Pill */}
+            {/* Right LIVE Pill + Refresh + Bell + User Pill */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
               <button
                 type="button"
-                onClick={() => void loadDashboard()}
+                onClick={() => {
+                  const willEnable = !liveSyncEnabled;
+                  toggleLiveSync();
+                  if (willEnable && activeTab === "overview") {
+                    void loadDashboard(true);
+                  }
+                }}
+                title={
+                  liveSyncEnabled
+                    ? `Live auto-sync ON${
+                        lastSyncedAt
+                          ? ` • Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              second: "2-digit",
+                            })}`
+                          : ""
+                      } (Click to pause)`
+                    : "Live auto-sync PAUSED (Click to resume)"
+                }
+                className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-[10.5px] font-extrabold uppercase tracking-wider transition sm:h-9 sm:px-3 ${
+                  liveSyncEnabled
+                    ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.25)] hover:bg-emerald-500/25"
+                    : "border-blue-400/25 bg-blue-950/70 text-blue-300/75 hover:border-sky-400/50 hover:text-white"
+                }`}
+              >
+                <span className="relative flex h-2 w-2">
+                  {liveSyncEnabled && (
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  )}
+                  <span
+                    className={`relative inline-flex h-2 w-2 rounded-full ${
+                      liveSyncEnabled ? "bg-emerald-400" : "bg-slate-400"
+                    }`}
+                  />
+                </span>
+                <span className="hidden xs:inline sm:inline">
+                  {liveSyncEnabled ? "Live" : "Paused"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void loadDashboard(false)}
                 disabled={loading}
-                title="Refresh"
+                title="Refresh now"
                 className="flex h-8 w-8 items-center justify-center rounded-xl border border-blue-400/25 bg-blue-950/70 text-blue-200 transition hover:bg-blue-900/70 hover:text-white disabled:opacity-50 sm:h-9 sm:w-9"
               >
                 <RefreshIcon className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />

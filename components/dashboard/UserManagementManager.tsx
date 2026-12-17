@@ -26,6 +26,7 @@ import {
 import CustomSelect, { type CustomSelectOption } from "@/components/ui/CustomSelect";
 import ConfirmModal from "./ConfirmModal";
 import RegisterForm from "@/components/auth/RegisterForm";
+import { useLiveSync } from "@/lib/useLiveSync";
 
 interface UserManagementManagerProps {
   currentUserId: number;
@@ -112,35 +113,49 @@ export default function UserManagementManager({
     confirmLabel: string;
   } | null>(null);
 
-  const loadUsers = useCallback(async () => {
-    if (!strictAdmin) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    const res = await fetchAdminUsers();
-    setLoading(false);
+  const loadUsers = useCallback(
+    async (silent = false) => {
+      if (!strictAdmin) {
+        if (!silent) setLoading(false);
+        return;
+      }
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      const res = await fetchAdminUsers();
+      if (!silent) setLoading(false);
 
-    if (!res.ok) {
-      setError(
-        res.status === 403
-          ? "Access Denied: Admin only (role_id = 5) can manage user accounts."
-          : res.message || "Unable to load users."
-      );
-      return;
-    }
+      if (!res.ok) {
+        if (!silent) {
+          setError(
+            res.status === 403
+              ? "Access Denied: Admin only (role_id = 5) can manage user accounts."
+              : res.message || "Unable to load users."
+          );
+        }
+        return;
+      }
 
-    // Exclude Player accounts (managed in the dedicated Players tab)
-    setAllUsers(res.data.filter((u) => !isPlayerAccount(u)));
-  }, [strictAdmin]);
+      // Exclude Player accounts (managed in the dedicated Players tab)
+      setAllUsers(res.data.filter((u) => !isPlayerAccount(u)));
+    },
+    [strictAdmin]
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadUsers();
+      void loadUsers(false);
     }, 0);
     return () => clearTimeout(timer);
   }, [loadUsers]);
+
+  // Silent real-time auto-sync for User Management (every 30s + on tab return)
+  useLiveSync({
+    onRefresh: () => loadUsers(true),
+    intervalMs: 30_000,
+    paused: !strictAdmin || registerAdminOpen || Boolean(pendingConfirm) || savingId !== null,
+  });
 
   const roleCounts = useMemo(() => {
     const byRole: Record<RoleFilter, number> = {

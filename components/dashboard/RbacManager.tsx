@@ -33,6 +33,7 @@ import {
   UsersIcon,
   WhistleIcon,
 } from "@/components/icons";
+import { useLiveSync } from "@/lib/useLiveSync";
 
 const ROLES = [
   { id: 5, name: "Admin" },
@@ -161,25 +162,31 @@ export default function RbacManager({ currentUserRoleId, onSelfAccessUpdated }: 
     return () => clearTimeout(t);
   }, [toast]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setToast(null);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setToast(null);
+    }
 
     const [modRes, accessRes] = await Promise.all([fetchAllModules(), fetchRoleAccessList()]);
 
     if (!modRes.ok) {
-      setToast({ type: "error", message: modRes.message || "Failed to load modules." });
-      setLoading(false);
+      if (!silent) {
+        setToast({ type: "error", message: modRes.message || "Failed to load modules." });
+        setLoading(false);
+      }
       return;
     }
 
     setModules(modRes.data);
 
-    // Open the first multi-item module group by default (matches clean mockup preview)
-    const grouped = groupModulesByParent(modRes.data);
-    const firstMulti = grouped.find((g) => g.actions.length > 0);
-    if (firstMulti) {
-      setExpandedGroupIds(new Set([firstMulti.parent.id]));
+    // Open the first multi-item module group by default only on initial / explicit load
+    if (!silent) {
+      const grouped = groupModulesByParent(modRes.data);
+      const firstMulti = grouped.find((g) => g.actions.length > 0);
+      if (firstMulti) {
+        setExpandedGroupIds(new Set([firstMulti.parent.id]));
+      }
     }
 
     const map: Record<number, number[]> = {};
@@ -197,15 +204,21 @@ export default function RbacManager({ currentUserRoleId, onSelfAccessUpdated }: 
     }
 
     setRoleAccessMap(map);
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadData();
+      void loadData(false);
     }, 0);
     return () => clearTimeout(timer);
   }, [loadData]);
+
+  useLiveSync({
+    onRefresh: () => loadData(true),
+    intervalMs: 30_000,
+    paused: busyModuleIds.size > 0 || bulkBusyGroupId !== null,
+  });
 
   const activeSet = useMemo(
     () => new Set(roleAccessMap[selectedRoleId] ?? []),
