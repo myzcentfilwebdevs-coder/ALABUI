@@ -7,6 +7,7 @@ import {
   extractAuthenticatorSetup,
   extractEmailVerifiedFlag,
   fetchRegistrationStatus,
+  getAuthToken,
   registerAdminUser,
   registerUser,
   verifyRegistrationOtp,
@@ -46,6 +47,7 @@ const EMPTY: FormState = {
   address: "",
   password: "",
   confirm_password: "",
+  admin_secret: "",
 };
 
 function validate(f: FormState, agree: boolean): Errors {
@@ -62,7 +64,8 @@ function validate(f: FormState, agree: boolean): Errors {
   else if (!/^09\d{9}$/.test(f.phone_number.trim())) e.phone_number = "Use the format 09XXXXXXXXX.";
   if (!f.address.trim()) e.address = "Address is required.";
   if (!f.password) e.password = "Password is required.";
-  else if (f.password.length < 6) e.password = "At least 6 characters.";
+  else if (f.password.length < 8 || !/[a-zA-Z]/.test(f.password) || !/\d/.test(f.password))
+    e.password = "At least 8 characters with letters and numbers.";
   if (f.confirm_password !== f.password) e.confirm_password = "Passwords do not match.";
   if (!agree) e.agree = "Please agree to the terms and conditions.";
   return e;
@@ -139,8 +142,10 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
   const [resumeIdentifier, setResumeIdentifier] = useState("");
   const [resumeError, setResumeError] = useState<string | null>(null);
   const [resumeLoading, setResumeLoading] = useState(false);
+  const [hasAdminSession, setHasAdminSession] = useState(false);
 
   useEffect(() => {
+    setHasAdminSession(Boolean(getAuthToken()));
     if (typeof window !== "undefined" && window.location.search) {
       window.history.replaceState(null, "", window.location.pathname);
     }
@@ -854,6 +859,18 @@ export default function RegisterForm({ mode = "member", onComplete }: RegisterFo
           autoComplete="new-password"
         />
       </div>
+
+      {isAdminMode && !hasAdminSession && (
+        <PasswordField
+          label="Admin Registration Secret"
+          name="admin_secret"
+          placeholder="Required if an Admin account already exists"
+          icon={<CrownIcon className={icon} />}
+          value={form.admin_secret ?? ""}
+          onChange={update}
+          autoComplete="off"
+        />
+      )}
 
       <div className="pt-0.5">
         <Checkbox

@@ -80,6 +80,8 @@ export const DASHBOARD_ENDPOINTS = {
   soaPay: (id: number | string) => `${API_BASE_URL}/api/soa/${id}/pay`,
   soaVerifyPayment: (paymentId: number | string) =>
     `${API_BASE_URL}/api/soa/payments/${paymentId}/verify`,
+  soaRejectPayment: (paymentId: number | string) =>
+    `${API_BASE_URL}/api/soa/payments/${paymentId}`,
 } as const;
 
 const TOKEN_KEY = "token";
@@ -112,12 +114,14 @@ export interface RegisterPayload {
   address: string;
   role?: string;
   role_id?: number;
+  admin_secret?: string;
 }
 
 export interface LoginPayload {
   username_or_email?: string;
   identifier?: string;
   password: string;
+  otp_code?: string;
 }
 
 export interface ForgotPasswordPayload {
@@ -342,7 +346,8 @@ async function parseApiResponse<T>(
 
 async function requestJson<T = unknown>(
   url: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  extraHeaders?: Record<string, string>
 ): Promise<ApiResult<T>> {
   try {
     const response = await fetch(url, {
@@ -350,6 +355,7 @@ async function requestJson<T = unknown>(
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
+        ...(extraHeaders ?? {}),
       },
       body: JSON.stringify(body),
     });
@@ -439,18 +445,32 @@ export async function registerUser(payload: RegisterPayload) {
 }
 
 export async function registerAdminUser(payload: RegisterPayload) {
-  return requestJson(AUTH_ENDPOINTS.registerAdmin, {
-    username: payload.username.trim(),
-    email: payload.email.trim(),
-    password: payload.password,
-    first_name: payload.first_name.trim(),
-    middle_name: payload.middle_name.trim(),
-    last_name: payload.last_name.trim(),
-    ...(payload.birthdate?.trim() ? { birthdate: payload.birthdate.trim() } : {}),
-    gender: payload.gender,
-    phone_number: payload.phone_number.trim(),
-    address: payload.address.trim(),
-  });
+  const token = getAuthToken();
+  const extraHeaders: Record<string, string> = {};
+  if (token) {
+    extraHeaders.Authorization = `Bearer ${token}`;
+  }
+  const secret = (payload.admin_secret ?? "").trim();
+  if (secret) {
+    extraHeaders["X-Admin-Secret"] = secret;
+  }
+  return requestJson(
+    AUTH_ENDPOINTS.registerAdmin,
+    {
+      username: payload.username.trim(),
+      email: payload.email.trim(),
+      password: payload.password,
+      first_name: payload.first_name.trim(),
+      middle_name: payload.middle_name.trim(),
+      last_name: payload.last_name.trim(),
+      ...(payload.birthdate?.trim() ? { birthdate: payload.birthdate.trim() } : {}),
+      gender: payload.gender,
+      phone_number: payload.phone_number.trim(),
+      address: payload.address.trim(),
+      ...(secret ? { admin_secret: secret } : {}),
+    },
+    extraHeaders
+  );
 }
 
 export async function verifyRegistrationOtp(payload: VerifyOtpPayload) {
@@ -462,9 +482,11 @@ export async function verifyRegistrationOtp(payload: VerifyOtpPayload) {
 
 export async function loginUser(payload: LoginPayload) {
   const value = (payload.username_or_email ?? payload.identifier ?? "").trim();
+  const otp = (payload.otp_code ?? "").trim();
   return requestJson(AUTH_ENDPOINTS.login, {
     username_or_email: value,
     password: payload.password,
+    ...(otp ? { otp_code: otp } : {}),
   });
 }
 
@@ -4026,6 +4048,12 @@ export async function submitSOAPayment(
 export async function verifySOAPayment(paymentId: number) {
   return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaVerifyPayment(paymentId), {
     method: "PATCH",
+  });
+}
+
+export async function rejectSOAPayment(paymentId: number) {
+  return authRequest<Record<string, unknown>>(DASHBOARD_ENDPOINTS.soaRejectPayment(paymentId), {
+    method: "DELETE",
   });
 }
 

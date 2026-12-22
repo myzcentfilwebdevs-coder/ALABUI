@@ -38,7 +38,8 @@ export default function ForgotPasswordForm() {
     if (!usernameOrEmail.trim()) found.username_or_email = "Username or email is required.";
     if (cleanOtp.length !== 6) found.otp_code = "Enter the 6-digit code from your authenticator app.";
     if (!newPassword) found.new_password = "New password is required.";
-    else if (newPassword.length < 6) found.new_password = "At least 6 characters.";
+    else if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/\d/.test(newPassword))
+      found.new_password = "At least 8 characters with letters and numbers.";
     if (confirmPassword !== newPassword) found.confirm_password = "Passwords do not match.";
 
     setErrors(found);

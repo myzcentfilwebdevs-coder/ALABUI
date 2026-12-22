@@ -8,7 +8,6 @@ import {
   isOtpRequiredResponse,
   loginUser,
   setAuthToken,
-  verifyRegistrationOtp,
 } from "@/lib/api";
 import { CheckIcon, LockIcon, LoginIcon, UserIcon } from "@/components/icons";
 import { Alert, OtpInput, PasswordField, SubmitButton, TextField } from "./fields";
@@ -69,8 +68,9 @@ export default function LoginForm() {
 
     setVerifyingOtp(true);
     setStatus(null);
-    const res = await verifyRegistrationOtp({
+    const res = await loginUser({
       username_or_email: usernameOrEmail,
+      password,
       otp_code: cleanOtp,
     });
     setVerifyingOtp(false);

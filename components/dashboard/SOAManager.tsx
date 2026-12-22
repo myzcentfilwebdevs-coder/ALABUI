@@ -16,6 +16,7 @@ import {
   fetchSOAFees,
   fetchSOAs,
   getLocalTodayISO,
+  rejectSOAPayment,
   sendBulkSOAEmails,
   sendOverdueSOAReminders,
   sendSOAEmail,
@@ -934,7 +935,7 @@ export default function SOAManager({
     const res = await verifySOAPayment(paymentId);
     setVerifyingId(null);
     if (res.ok) {
-      setToast({ type: "success", message: "Payment verified." });
+      setToast({ type: "success", message: "Payment verified and deducted from balance." });
       const latest = await loadAll();
       const refreshed = selectedSOA
         ? latest?.soas.find((s) => s.soa_id === selectedSOA.soa_id)
@@ -945,6 +946,25 @@ export default function SOAManager({
       if (onDataChanged) onDataChanged();
     } else {
       setToast({ type: "error", message: res.message || "Verification failed." });
+    }
+  }
+
+  async function handleRejectPayment(paymentId: number) {
+    setVerifyingId(paymentId);
+    const res = await rejectSOAPayment(paymentId);
+    setVerifyingId(null);
+    if (res.ok) {
+      setToast({ type: "success", message: "Unverified payment rejected and removed." });
+      const latest = await loadAll();
+      const refreshed = selectedSOA
+        ? latest?.soas.find((s) => s.soa_id === selectedSOA.soa_id)
+        : undefined;
+      if (refreshed) {
+        setPayAmount(refreshed.balance > 0 ? String(refreshed.balance) : "");
+      }
+      if (onDataChanged) onDataChanged();
+    } else {
+      setToast({ type: "error", message: res.message || "Failed to reject payment." });
     }
   }
 
@@ -3149,14 +3169,24 @@ export default function SOAManager({
                                 Pending Verification
                               </span>
                               {canVerify && (
-                                <button
-                                  type="button"
-                                  disabled={verifyingId === pay.payment_id}
-                                  onClick={() => void handleVerifyPayment(pay.payment_id)}
-                                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
-                                >
-                                  {verifyingId === pay.payment_id ? "..." : "✓ Verify"}
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={verifyingId === pay.payment_id}
+                                    onClick={() => void handleVerifyPayment(pay.payment_id)}
+                                    className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                                  >
+                                    {verifyingId === pay.payment_id ? "..." : "✓ Verify"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={verifyingId === pay.payment_id}
+                                    onClick={() => void handleRejectPayment(pay.payment_id)}
+                                    className="rounded-lg border border-rose-400/45 bg-rose-500/20 px-2 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-500/35 disabled:opacity-50"
+                                  >
+                                    ✕ Reject
+                                  </button>
+                                </>
                               )}
                             </>
                           )}
